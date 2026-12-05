@@ -6,6 +6,7 @@ import {
   useLingbotState,
   type LingbotStateMessage,
 } from "@reactor-models/lingbot";
+import { useCommand } from "../lib/command";
 
 // Live-phase panel — Lingbot's signature capability.
 //
@@ -67,6 +68,7 @@ export function MovementControls() {
     setLookVertical,
     setRotationSpeedDeg,
   } = useLingbot();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<LingbotStateMessage | null>(null);
 
   // Local "what the user is pressing right now" state. Drives the
@@ -99,25 +101,35 @@ export function MovementControls() {
     (m: Movement) => {
       if (!ready) return;
       setPressedMovement(m);
-      setMovement({ movement: m });
+      void run("set_movement", () => setMovement({ movement: m }), {
+        expectsReply: false,
+      });
     },
-    [ready, setMovement],
+    [ready, run, setMovement],
   );
   const sendLookH = useCallback(
     (l: LookH) => {
       if (!ready) return;
       setPressedLookH(l);
-      setLookHorizontal({ look_horizontal: l });
+      void run(
+        "set_look_horizontal",
+        () => setLookHorizontal({ look_horizontal: l }),
+        { expectsReply: false },
+      );
     },
-    [ready, setLookHorizontal],
+    [ready, run, setLookHorizontal],
   );
   const sendLookV = useCallback(
     (l: LookV) => {
       if (!ready) return;
       setPressedLookV(l);
-      setLookVertical({ look_vertical: l });
+      void run(
+        "set_look_vertical",
+        () => setLookVertical({ look_vertical: l }),
+        { expectsReply: false },
+      );
     },
-    [ready, setLookVertical],
+    [ready, run, setLookVertical],
   );
 
   // Global keyboard handling. We attach a single keydown/keyup pair
@@ -280,7 +292,14 @@ export function MovementControls() {
         step={0.5}
         value={snapshot.rotation_speed_deg}
         onChange={(e) =>
-          setRotationSpeedDeg({ rotation_speed_deg: Number(e.target.value) })
+          void run(
+            "set_rotation_speed_deg",
+            () =>
+              setRotationSpeedDeg({
+                rotation_speed_deg: Number(e.target.value),
+              }),
+            { expectsReply: false },
+          )
         }
         className="mt-2 w-full accent-[color:var(--reactor-color-light-gold)]"
       />

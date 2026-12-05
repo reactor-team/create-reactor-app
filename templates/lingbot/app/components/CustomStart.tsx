@@ -6,6 +6,7 @@ import {
   useLingbotState,
   type LingbotStateMessage,
 } from "@reactor-models/lingbot";
+import { useCommand } from "../lib/command";
 
 // Setup-phase panel. Lets the user assemble a custom session: upload
 // their own image, type their own prompt, then click Start.
@@ -22,6 +23,7 @@ import {
 // knows what's still missing without having to read error messages.
 export function CustomStart() {
   const { status, uploadFile, setImage, setPrompt, start } = useLingbot();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<LingbotStateMessage | null>(null);
   const [text, setText] = useState("");
   const [imageBusy, setImageBusy] = useState<string | null>(null);
@@ -47,7 +49,7 @@ export function CustomStart() {
       const ref = await uploadFile(file);
       // Resolves once the model has decoded the image; the snapshot that
       // follows flips `has_image`, which is what enables Start.
-      await setImage({ image: ref });
+      await run("set_image", () => setImage({ image: ref }));
     } finally {
       setImageBusy(null);
     }
@@ -55,8 +57,11 @@ export function CustomStart() {
 
   async function startCustom() {
     if (!ready || !hasImage || !text.trim()) return;
-    await setPrompt({ prompt: text.trim() });
-    await start();
+    const prompt = await run("set_prompt", () =>
+      setPrompt({ prompt: text.trim() }),
+    );
+    if (!prompt.ok) return;
+    await run("start", start, { expectsReply: false });
   }
 
   return (

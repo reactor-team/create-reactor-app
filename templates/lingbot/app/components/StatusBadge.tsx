@@ -1,12 +1,17 @@
 "use client";
 
 import { useLingbot } from "@reactor-models/lingbot";
+import { useSessionError } from "../lib/command";
 
 // The status badge surfaces the four-state connection machine:
 //   disconnected → connecting → waiting → ready
 //
 // Every state is shown explicitly so the user sees the transitions
 // rather than staring at an unexplained spinner.
+//
+// The error line shows connection failures only. A refused command is not
+// one: <CommandError /> shows those, so this reads `useSessionError()`
+// instead of the SDK's `lastError`, which also holds command refusals.
 const TONE: Record<string, { dot: string; label: string }> = {
   disconnected: { dot: "bg-zinc-500", label: "Disconnected" },
   connecting: { dot: "bg-amber-400 animate-pulse", label: "Connecting…" },
@@ -15,7 +20,8 @@ const TONE: Record<string, { dot: string; label: string }> = {
 };
 
 export function StatusBadge() {
-  const { status, lastError, connect, disconnect } = useLingbot();
+  const { status, connect, disconnect } = useLingbot();
+  const lastError = useSessionError();
   const tone = TONE[status] ?? TONE.disconnected;
   const idle = status === "disconnected";
 

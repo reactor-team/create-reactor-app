@@ -21,10 +21,10 @@ The frontend's job is to (a) start the generation with a valid image + prompt, (
 | -------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Connection** | The lifecycle of the model session (`disconnected → connecting → waiting → ready`) | `useLingbot().status`, `.connect()`, `.disconnect()`                                                                                                                                                                                  |
 | **Events**     | Things you send TO the model. Always async.                                        | `useLingbot().setPrompt({...})`, `.setImage({...})`, `.setMovement({...})`, `.setLookHorizontal({...})`, `.setLookVertical({...})`, `.setRotationSpeedDeg({...})`, `.setSeed({...})`, `.start()`, `.pause()`, `.resume()`, `.reset()` |
-| **Messages**   | Things the model sends BACK to you — including the all-important `state` snapshot. | `useLingbotState((m) => …)`, `useLingbotCommandError`, `useLingbotImageAccepted`, etc.                                                                                                                                                |
+| **Messages**   | Things the model sends BACK to you — including the all-important `state` snapshot. | `useLingbotState((m) => …)`, `useLingbotChunkComplete`, `useLingbotImageAccepted`, etc.                                                                                                                                               |
 | **Tracks**     | The model's video output, rendered as a live `MediaStreamTrack`.                   | `<LingbotMainVideoView />`                                                                                                                                                                                                            |
 
-You almost never have to drop below this surface. If you find yourself reaching for `@reactor-team/js-sdk` directly, stop and re-read the typed hooks list — there's likely a typed hook you're missing. The one documented exception is the recording surface (see [Capturing clips](#capturing-clips) below), which is a base-SDK feature that the typed packages deliberately do not re-export.
+You almost never have to drop below this surface. If you find yourself reaching for `@reactor-team/js-sdk` directly, stop and re-read the typed hooks list — there's likely a typed hook you're missing. The documented exceptions are the recording surface (see [Capturing clips](#capturing-clips) below), which is a base-SDK feature that the typed packages deliberately do not re-export, and `app/lib/command.tsx`, which reads command refusals off the base SDK's `error` event (see [Refusals](#refusals-read-them-off-the-call)).
 
 ## The UI phase model
 
@@ -235,10 +235,10 @@ Every command Lingbot accepts has a typed wrapper on `useLingbot()`. Await them:
 command resolves when the model's handler has finished, and carries whatever that
 handler answered with.
 
-**None of them reject.** A refusal arrives as a broadcast `command_error` and
-resolves the call with `undefined`; so does a send that never completed, with the
-reason on `lastError`. `try/catch` is not how you detect a failed command —
-checking the resolved value is.
+**None of them reject.** A refused command resolves `undefined`, and so does a
+send that never completed. `try/catch` is not how you detect a failed command.
+Every command in this app goes through `run()` from `app/lib/command.tsx`, which
+reads the refusal off the call — see [Refusals](#refusals-read-them-off-the-call).
 
 ```tsx
 const {
@@ -254,11 +254,20 @@ const {
   resume,
   reset,
 } = useLingbot();
+const { run } = useCommand(); // app/lib/command.tsx
 
-await setMovement({ movement: "forward" });
-await setLookHorizontal({ look_horizontal: "left" });
+await run("set_movement", () => setMovement({ movement: "forward" }), {
+  expectsReply: false,
+});
+await run(
+  "set_look_horizontal",
+  () => setLookHorizontal({ look_horizontal: "left" }),
+  { expectsReply: false },
+);
 // later, on key release:
-await setMovement({ movement: "idle" });
+await run("set_movement", () => setMovement({ movement: "idle" }), {
+  expectsReply: false,
+});
 ```
 
 **Never reach for `sendCommand("set_movement", ...)` when a typed method exists.** You lose autocomplete and the param-name typo check.
@@ -300,7 +309,7 @@ code reads the answer:
 | The model | Reaches you | Lingbot commands |
 | --- | --- | --- |
 | **answers** the command that asked | the awaited call's return value — and the **sending** connection's `message` event | `setPrompt`, `setImage`, `pause`, `resume`, `reset` |
-| **broadcasts** to every connection on the session | the subscription — `useLingbotState`, `useLingbotCommandError`, `useLingbotChunkComplete`, … | the `state` snapshot, `command_error`, per-chunk progress, `conditions_ready`, `generation_started`, `generation_complete` |
+| **broadcasts** to every connection on the session | the subscription — `useLingbotState`, `useLingbotChunkComplete`, … | the `state` snapshot, per-chunk progress, `conditions_ready`, `generation_started`, `generation_complete` |
 | answers with **nothing** | the await resolves `undefined`; nothing reaches the message event | `start`, `setSeed`, `setMovement`, `setLookHorizontal`, `setLookVertical`, `setRotationSpeedDeg` |
 
 An answer is **addressed**: the runtime sends it to the one connection whose
@@ -340,10 +349,13 @@ async function startScene(scene) {
   const blob = await fetch(scene.imageUrl).then((r) => r.blob());
   const ref = await uploadFile(blob, { name: `${scene.id}.jpg` });
 
-  const accepted = await setImage({ image: ref });
-  if (!accepted) return; // refused; CommandError already says why
-  await setPrompt({ prompt: scene.prompt });
-  await start();
+  const image = await run("set_image", () => setImage({ image: ref }));
+  if (!image.ok) return; // refused; CommandError already says why
+  const prompt = await run("set_prompt", () =>
+    setPrompt({ prompt: scene.prompt }),
+  );
+  if (!prompt.ok) return;
+  await run("start", start, { expectsReply: false });
 }
 ```
 
@@ -360,11 +372,55 @@ That is exactly what `ScenePicker.tsx` does. Two things follow:
 The movement and look commands need none of this — they answer with nothing and
 are picked up at the next chunk boundary.
 
+### Refusals: read them off the call
+
+A refused command fails its own call with a stable code: the await resolves
+`undefined`, and the SDK raises its `error` event with
+`operation: "sendCommand"`, the code, and a message of the form
+`command 'start' failed (no_prompt): <reason>`. Only the connection that sent
+the command is told. `run()` in `app/lib/command.tsx` collects that event for
+the span of one call and hands back either the reply or the refusal:
+
+```tsx
+const { run } = useCommand();
+const outcome = await run("set_image", () => setImage({ image: ref }));
+if (!outcome.ok) {
+  outcome.refusal.code; // "invalid_image"
+  outcome.refusal.reason; // the model's reason, for the person using the app
+}
+```
+
+`run()` also records the refusal for `<CommandError />`, and the next successful
+command clears it. Three rules it encodes:
+
+- `undefined` from a command that declares a reply (`setPrompt`, `setImage`,
+  `pause`, `resume`, `reset`) with no failure attached is still a refusal,
+  shown as "The model refused this command." A model release that reports
+  refusals another way resolves like that.
+- `start`, `setSeed`, and the movement, look, and rotation commands declare no
+  reply, so `undefined` is also success; pass `{ expectsReply: false }` and
+  only a failure counts.
+- A refusal is not a connection problem. The SDK's `lastError` holds every
+  failure, refusals included, so `StatusBadge` reads `useSessionError()`, which
+  skips them. Never show a refusal as a lost session.
+
+| Command              | Codes it can fail with                                 |
+| -------------------- | ------------------------------------------------------ |
+| `set_image`          | `missing_image`, `unsupported_image`, `invalid_image`  |
+| `start`              | `no_prompt`, `no_image`                                |
+| `pause`              | `not_generating`, `already_paused`                     |
+| `resume`             | `not_paused`                                           |
+
+Do not listen for the `command_error` broadcast to learn about refusals
+(`useLingbotCommandError`): the typed package still exports the hook, but the
+call is where the refusal belongs, and the broadcast reaches every client in the
+session.
+
 ## The image is required, and it's locked at `start`
 
 Two preconditions worth burning into your head:
 
-1. **`start` requires both a prompt AND an image.** If either is missing, the model responds with a `command_error` ("prompt is empty" / "image is missing"). The setup UI should disable Start until both are set — read `snapshot.has_prompt && snapshot.has_image` to gate the button.
+1. **`start` requires both a prompt AND an image.** If either is missing, the model refuses it with `no_prompt` or `no_image`. The setup UI should disable Start until both are set — read `snapshot.has_prompt && snapshot.has_image` to gate the button.
 2. **The image cannot be hot-swapped mid-stream.** Calling `set_image` during generation has no visual effect until the next `reset` + `start` cycle. If you want a "change the world I'm in" interaction, you have to either:
    - swap the **prompt** mid-stream (works — the next chunk picks it up), or
    - emit a `reset()` and walk the user through a new scene-selection flow.
@@ -381,7 +437,6 @@ command depends on how the model produced the message — see the table above:
 | Hook                                                | Reaches          | Purpose                                                                                                                                                    |
 | --------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `useLingbotState(handler)`                          | every connection | The state snapshot. **Use this; almost everything you need is here.**                                                                                       |
-| `useLingbotCommandError(handler)`                   | every connection | A command was rejected (bad preconditions, bad input). Render this somewhere visible.                                                                       |
 | `useLingbotChunkComplete(handler)`                  | every connection | One chunk finished generating. Useful for progress sounds, telemetry, scheduled prompt swaps.                                                               |
 | `useLingbotConditionsReady(handler)`                | every connection | Broadcast by `setPrompt` and `setImage` once each commits — it is not an answer here, so it is the one conditioning signal a second client does see.        |
 | `useLingbotGenerationStarted` / `Complete`          | every connection | Lifecycle transitions from the generation loop. Useful for one-shot reactions, but **don't aggregate them into your own state** — read the snapshot.        |
@@ -389,36 +444,29 @@ command depends on how the model produced the message — see the table above:
 | `useLingbotGenerationPaused` / `Resumed` / `Reset`  | the sender only  | Answers to `pause` / `resume` / `reset`. A second client never sees them — gate shared UI on `snapshot.paused` and clear local state off the resolved call. |
 | `useLingbotMessage(handler)`                        | both             | Catch-all over the typed discriminated union. Useful for devtools / logging.                                                                                |
 
-### Always surface `command_error`
+### Always surface refusals
 
-`app/components/CommandError.tsx` already does this. The pattern:
+`app/components/CommandError.tsx` renders the latest refusal that `run()`
+recorded:
 
 ```tsx
 "use client";
-import { useState } from "react";
-import {
-  useLingbotCommandError,
-  useLingbotState,
-} from "@reactor-models/lingbot";
+import { useCommand } from "../lib/command";
 
 export function CommandError() {
-  const [err, setErr] = useState<{ command: string; reason: string } | null>(
-    null,
-  );
-  useLingbotCommandError((m) =>
-    setErr({ command: m.command, reason: m.reason }),
-  );
-  useLingbotState(() => setErr(null)); // any state update means the user moved on
-  if (!err) return null;
+  const { refusal, dismiss } = useCommand();
+  if (!refusal) return null;
   return (
     <div className="error">
-      {err.command} failed: {err.reason}
+      {refusal.command} failed: {refusal.reason}
+      <button onClick={dismiss}>✕</button>
     </div>
   );
 }
 ```
 
-When you add a new event method, this will surface its failures automatically — no changes needed.
+When you add a new command, send it through `run()` and this component shows its
+refusals — no changes needed here.
 
 ## Image-to-video flow (the canonical sequence)
 
@@ -426,9 +474,9 @@ The pattern in `app/components/ScenePicker.tsx`:
 
 1. Get bytes (`fetch(url).then(r => r.blob())` for a curated image, or `e.target.files[0]` from `<input type="file">`).
 2. `await uploadFile(blob)` → returns a `FileRef`.
-3. `const accepted = await setImage({ image: ref })` — the SDK lifts the `FileRef` out of the params into an `uploads` envelope automatically, so you treat `image: ref` as a regular field. The call resolves with `image_accepted` once the model has decoded it; a falsy result means it refused.
-4. `await setPrompt({ prompt })`.
-5. `await start()`.
+3. `const image = await run("set_image", () => setImage({ image: ref }))` — the SDK lifts the `FileRef` out of the params into an `uploads` envelope automatically, so you treat `image: ref` as a regular field. The call resolves with `image_accepted` once the model has decoded it; `image.ok === false` means it refused, and the flow stops.
+4. `run("set_prompt", () => setPrompt({ prompt }))`, stopping on a refusal.
+5. `run("start", start, { expectsReply: false })`.
 
 For the custom-upload path (`CustomStart.tsx`), steps 4–5 happen on a separate "Start" click — the upload sets up the image conditioning, the user types a prompt, then submits.
 
@@ -709,7 +757,7 @@ Reach for actual `@reactor-team/ui` components only when you need their behavior
 
 ## Common mistakes when extending
 
-1. **Reaching for `@reactor-team/js-sdk` directly.** Everything Lingbot-specific is on `@reactor-models/lingbot`. If you find yourself reaching for `useReactor((s) => s.internal.reactor)` for a Lingbot event or message, re-read the typed hooks list above. The one allowed exception is the recording surface — see [Capturing clips](#capturing-clips). Recording itself is a top-level store action (`s.requestClip` / `s.requestRecording` / `s.downloadClipAsFile`); reach for `s.internal.reactor` only for the few surfaces that are not lifted onto the store (`getJwtResolver()`, raw `runtimeMessage` subscriptions).
+1. **Reaching for `@reactor-team/js-sdk` directly.** Everything Lingbot-specific is on `@reactor-models/lingbot`. If you find yourself reaching for `useReactor((s) => s.internal.reactor)` for a Lingbot event or message, re-read the typed hooks list above. The allowed exceptions are the recording surface — see [Capturing clips](#capturing-clips) — and `app/lib/command.tsx`, which subscribes to the base SDK's `error` event to read refusals off the call. Recording itself is a top-level store action (`s.requestClip` / `s.requestRecording` / `s.downloadClipAsFile`); reach for `s.internal.reactor` only for the few surfaces that are not lifted onto the store (`getJwtResolver()`, raw `runtimeMessage` and `error` subscriptions).
 2. **Aggregating events to reconstruct state.** Subscribe to `useLingbotState` and read fields off the snapshot. Stop folding `chunk_complete` + `generation_started` + `generation_paused` into your own boolean flags.
 3. **Calling `start()` without waiting for image conditioning.** First chunk will flicker. Use `useLingbotImageAccepted` with a one-shot ref resolver.
 4. **Forgetting to send `idle` on key release.** Movement/look axes hold their last value until you change them. Always pair every `set_movement: "forward"` with a `set_movement: "idle"` on key-up / mouse-up.
@@ -734,11 +782,11 @@ Before merging a new control or feature:
 - [ ] All interactive controls gate `disabled` on `status === "ready"` (plus `snapshot?.started` for live-phase ones)
 - [ ] All command calls use the typed wrappers (`setMovement`, not `sendCommand("set_movement", …)`); awaited where the result matters, `void`-ed deliberately where it does not
 - [ ] Reads a command's acceptance off the awaited call, not off a `use*Accepted` subscription (those never fire)
-- [ ] Treats a falsy resolved value as the failure signal, rather than expecting a rejection
+- [ ] Branches on `run()`'s `ok`, rather than expecting a rejection
 - [ ] State-based axes (movement, look) send `"idle"` on release
-- [ ] Renders `command_error` somewhere visible (the existing `CommandError` component handles this automatically — don't suppress it)
+- [ ] Sends every command through `run()` (`app/lib/command.tsx`), so `CommandError` shows its refusal — don't suppress it
 - [ ] New scenes added to `app/lib/scenes.ts` are paragraph prompts with explicit subject + environment + camera framing
 - [ ] New world events added to `app/lib/dynamic-events.ts` are single sentences describing atmosphere/weather/light (not the subject), written in present-continuous voice so they compose onto any starting scene
 - [ ] Brand colors via Tailwind utilities (`bg-brand`, `text-brand`), not hardcoded hex
-- [ ] No imports from `@reactor-team/js-sdk` or `@reactor-team/ui` React components unless absolutely required (recording surface is the documented exception — see [Capturing clips](#capturing-clips))
+- [ ] No imports from `@reactor-team/js-sdk` or `@reactor-team/ui` React components unless absolutely required (the recording surface and `app/lib/command.tsx` are the documented exceptions — see [Capturing clips](#capturing-clips))
 - [ ] Keyboard handlers ignore events that originate inside inputs / textareas
