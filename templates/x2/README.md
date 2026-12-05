@@ -80,6 +80,8 @@ The typed client comes from the published [`@reactor-models/x2`](https://www.npm
 | `app/components/Stage.tsx`             | Edited output — single in webcam mode; split with the source in video / image    |
 | `app/api/reactor/token/route.ts`       | Mints the short-lived, session-scoped JWT server-side                            |
 | `app/components/SnapClip.tsx`          | Model-agnostic clip recording on `@reactor-team/js-sdk` (drop-in)                |
+| `app/lib/command.tsx`                  | `run()`: sends a command and reads its refusal off the call (model-agnostic)     |
+| `app/components/CommandError.tsx`      | Shows the latest refused command and the model's reason                          |
 
 ## Going further
 

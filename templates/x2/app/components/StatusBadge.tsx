@@ -1,6 +1,7 @@
 "use client";
 
 import { useX2 } from "@reactor-models/x2";
+import { useSessionError } from "@/app/lib/command";
 import { Button, Panel, cn } from "./ui";
 
 // The status badge teaches the four-state connection machine:
@@ -16,7 +17,10 @@ const TONE: Record<string, { dot: string; label: string }> = {
 };
 
 export function StatusBadge() {
-  const { status, lastError, connect, disconnect } = useX2();
+  const { status, connect, disconnect } = useX2();
+  // Not `lastError`: the SDK records command refusals there too, and a
+  // refusal is not a connection problem. <CommandError /> shows those.
+  const lastError = useSessionError();
 
   const tone = TONE[status] ?? TONE.disconnected;
   const idle = status === "disconnected";

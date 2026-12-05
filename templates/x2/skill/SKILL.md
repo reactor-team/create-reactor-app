@@ -145,7 +145,7 @@ The model broadcasts a `state_update` message on connect and after every observa
 Two rules to keep:
 
 1. **Only `state_update` mutates the reducer.** Transition notifications (`generation_stopped`, acks) trigger one-shot reactions, never state reconstruction.
-2. **Clear everything on disconnect.** `Workspace` has a `useEffect` on `status === "disconnected"` that resets the reducer, the error banner, and the selected media URLs. The SDK does not emit a final `state_update` on disconnect; without this, a reconnect shows stale data from the previous session. If you add new session state, add its reset there too.
+2. **Clear everything on disconnect.** `Workspace` has a `useEffect` on `status === "disconnected"` that resets the reducer, the latest refusal, and the selected media URLs. The SDK does not emit a final `state_update` on disconnect; without this, a reconnect shows stale data from the previous session. If you add new session state, add its reset there too.
 
 ## Sending commands
 
@@ -157,16 +157,29 @@ await setPrompt({ prompt: "make it watercolor" });
 ```
 
 A command resolves when the model's handler has finished. **None of them reject:**
-a refusal resolves the call with `undefined` and the reason lands on `lastError`.
-So `try/catch` is not how you detect a failed command.
+a refusal resolves the call with `undefined`, and the model's code
+(`invalid_image`) and reason arrive on the SDK `error` event with
+`operation: "sendCommand"`. So `try/catch` is not how you detect a failed command.
 
-**There is no `command_error` message on this model.** From release 1.0.0 the
-schema declares none, so no `useX2CommandError` hook is generated. A refused
-command reports itself as that command's own error reply, which the SDK records on
-`lastError` (and raises on the `error` event). `X2App` watches `lastError` and
-banners a value that is new to this render — `lastError` is a persistent record
-that success never clears, so comparing against the last-seen value is what
-distinguishes a new failure from an old one still recorded.
+**Read a refusal off the call.** There is no `command_error` message on this
+model: from release 1.0.0 the schema declares none, so no `useX2CommandError`
+hook is generated. Every command in the app goes through `run()` in
+`app/lib/command.tsx`, which collects the `error` event for the span of one
+call and returns either the reply or the refusal:
+
+```tsx
+const { run } = useCommand();
+const outcome = await run("set_reference_image", () =>
+  setReferenceImage({ reference_image: ref }),
+);
+if (!outcome.ok) return; // <CommandError /> shows outcome.refusal
+```
+
+Pass `{ expectsReply: false }` for a command with no reply (`reset`,
+`setKeepBacklog`): it resolves `undefined` on success too. Do not read refusals
+from `lastError`. The SDK records them there next to connection failures, and a
+refusal is not a connection problem, so `StatusBadge` reads
+`useSessionError()`, which skips command failures.
 
 ### Where a result arrives
 
@@ -197,7 +210,7 @@ That is what `ReferenceImage.tsx` does, lifting the decoded size to the shell
 through an `onAccepted` prop.
 
 - **Gate every interactive control on `status === "ready"`** — a command sent
-  earlier resolves `undefined` and records the reason on `lastError`.
+  earlier resolves `undefined` and fails with the SDK's own code.
 - **Prompts are hot-swappable.** `setPrompt` mid-stream applies from the next generated block; no restart, no re-render. This is the model's signature capability — lead with it in anything you build. Prompts cap at 1000 characters (`maxLength` on the schema).
 - **`reset()` stops the run.** The stage blacks itself out until frames from the next run land (the WebRTC `<video>` would otherwise freeze on the last edited frame — see `stageCleared` in `X2App.tsx`).
 - The split pointer commands (`setPointerX`, `setPointerY`, `setPointerActive`) exist for integrations that can only send one scalar at a time; the app uses the combined `setPointer({ x, y, active })`.
@@ -211,7 +224,7 @@ The typed client delivers each message type through its own hook; `Workspace` su
 | `state_update`                 | `useX2StateUpdate`       | Broadcast. Feeds the reducer. Everything the UI gates on comes from here.                                   |
 | `generation_stopped`           | `useX2GenerationStopped` | Broadcast. Blacks out the stage; bumps the reset nonce only when `reason === "reset"`.                      |
 | `reference_image_accepted`     | `useX2ReferenceImageAccepted` | **Sender-only** — the answer to `setReferenceImage`. Read it off the awaited call instead.             |
-| ~~`command_error`~~            | —                        | **Gone from the schema** as of 1.0.0. A refusal is the command's own error reply, recorded on `lastError`. |
+| ~~`command_error`~~            | —                        | **Gone from the schema** as of 1.0.0. A refusal fails the command's own call; `run()` reads it there.      |
 
 `generation_started` also broadcasts; the app relies on the `state_update` echo instead, which arrives for the same transitions and carries the full picture. `prompt_accepted` and `pointer_changed` are answers, so their hooks fire only on the connection that sent the command — the app reads both off the awaited call.
 
@@ -263,7 +276,7 @@ Preset chips live in `app/lib/examples.ts` and are English translations of the m
 
 The Reactor base SDK exposes a recording surface that works for every model: ask for the last N seconds of the live stream, get back a `Clip`, and either preview it with `<ClipPlayer>` or download it with `<ClipDownloadButton>`.
 
-The app ships a drop-in `app/components/SnapClip.tsx` panel wiring this together — a Capture button calling `requestClip(durationSeconds)` off the store, a preview modal, an MP4 download. It is model-agnostic: the same file ships (modulo theme classes) in every Reactor example, and it is the one place that imports `@reactor-team/js-sdk` directly (recording is base-SDK surface that typed clients don't re-export).
+The app ships a drop-in `app/components/SnapClip.tsx` panel wiring this together — a Capture button calling `requestClip(durationSeconds)` off the store, a preview modal, an MP4 download. It is model-agnostic: the same file ships (modulo theme classes) in every Reactor example, and, with `app/lib/command.tsx` (which reads refusals off the base SDK's `error` event), one of the two places that import `@reactor-team/js-sdk` directly (recording is base-SDK surface that typed clients don't re-export).
 
 The pattern, if you rebuild it:
 
@@ -287,7 +300,7 @@ The pattern, if you rebuild it:
 1. **A second publisher for `source`.** All sources hand their track to `useSourcePublisher` via `onTrack`. Two publishers race against the same transceiver.
 2. **Inferring session state from clicks.** Gate off the reduced `X2UiState`; only `state_update` mutates it.
 3. **Forgetting the disconnect reset.** New session state must be cleared in the `status === "disconnected"` effect, or the next session starts haunted by the last one.
-4. **Swallowing a command failure.** There is no `command_error` message to subscribe to; failures land on `lastError`, and the shell's effect banners each new one. Keep that effect wired when you add commands, and treat a falsy resolved value as the signal that one happened.
+4. **Swallowing a command failure.** There is no `command_error` message to subscribe to. Send every new command through `run()` (`app/lib/command.tsx`) so its refusal reaches `<CommandError />`, and branch on the returned outcome, not on `lastError`.
 5. **Adding a Start button.** Generation is armed by the prompt; a Start button would have nothing to send and teaches the wrong mental model.
 6. **Treating every `generation_stopped` as a user reset.** `reference_image_changed` stops auto-restart; only `reason === "reset"` should clear drafts.
 7. **Uploading the clip instead of streaming it.** `VideoSource` exists so the model edits the clip on its live path; the only upload in this app is the reference image.
@@ -303,8 +316,8 @@ The pattern, if you rebuild it:
 - [ ] New sources produce a track and hand it up via `onTrack` — no new publish call sites
 - [ ] New message handling lives in `Workspace` via the typed per-message hooks
 - [ ] New session state resets in the disconnect effect
-- [ ] Command failures still surface through the `lastError` banner (don't swallow them)
+- [ ] Commands go through `run()`, so a refusal surfaces in `<CommandError />` (don't swallow them)
 - [ ] Reads an acceptance off the awaited call, not off a `use*Accepted` subscription (those never fire)
 - [ ] Command payloads use the typed methods off `useX2()` — no raw `sendCommand` strings
 - [ ] Colors via theme utilities / `app/components/ui` primitives, not raw hex
-- [ ] Typed surface imported from `@reactor-models/x2`; base `@reactor-team/js-sdk` imported only where the typed client doesn't cover (SnapClip / recording)
+- [ ] Typed surface imported from `@reactor-models/x2`; base `@reactor-team/js-sdk` imported only where the typed client doesn't cover (SnapClip / recording, `app/lib/command.tsx` / refusals)

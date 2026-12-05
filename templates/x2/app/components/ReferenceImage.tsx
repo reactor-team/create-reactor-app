@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useX2 } from "@reactor-models/x2";
 import { PRESET_IMAGES } from "@/app/lib/clips";
+import { useCommand } from "@/app/lib/command";
 import { Panel, cn, EYEBROW, FOCUS_RING, errorMessage } from "./ui";
 
 // The runtime feeds the reference image to the model as a driving video, and
@@ -57,8 +58,9 @@ async function toMod4(file: File): Promise<Blob> {
 // Reference-image panel for character/object insertion or swap. Picking an
 // image uploads it via the SDK's presigned-URL protocol (uploadFile) and then
 // sends set_reference_image with the returned FileRef. The awaited call answers
-// with `reference_image_accepted`, or `undefined` for an undecodable file — the
-// reason then lands on the SDK's `lastError`, which the shell banners.
+// with `reference_image_accepted`. A file that does not decode fails the call
+// with `invalid_image`; `run()` reads that refusal off the call and
+// <CommandError /> shows the model's reason.
 //
 // The reference conditions a run from its first block. Setting it while
 // generating restarts the stream automatically (generation_stopped with
@@ -79,6 +81,7 @@ export function ReferenceImage({
   onAccepted: (size: { width: number; height: number }) => void;
 }) {
   const { uploadFile, setReferenceImage, status } = useX2();
+  const { run } = useCommand();
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,10 +105,13 @@ export function ReferenceImage({
       // any frame whose width or height isn't a multiple of 4.
       const ref = await uploadFile(await toMod4(file), { name: file.name });
       // Resolves with `reference_image_accepted`, carrying the dimensions the
-      // model actually decoded. `undefined` means it refused — the reason is on
-      // the SDK's `lastError`, which the shell banners.
-      const accepted = await setReferenceImage({ reference_image: ref });
-      if (!accepted) return;
+      // model actually decoded. A refusal comes back from `run()` with the
+      // model's code and reason, which <CommandError /> shows.
+      const outcome = await run("set_reference_image", () =>
+        setReferenceImage({ reference_image: ref }),
+      );
+      if (!outcome.ok || !outcome.reply) return;
+      const accepted = outcome.reply;
       onAccepted({ width: accepted.width, height: accepted.height });
       setPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);

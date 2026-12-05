@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useX2 } from "@reactor-models/x2";
+import { useCommand } from "@/app/lib/command";
 import type { X2SourceMode } from "@/app/lib/types";
 import { Button, Panel, SegmentedToggle, Switch } from "./ui";
 import { ImagePicker } from "./ImagePicker";
@@ -44,6 +45,7 @@ export function SourcePanel({
   onTrack: (track: MediaStreamTrack | null) => void;
 }) {
   const { reset, setKeepBacklog, status } = useX2();
+  const { run } = useCommand();
   const ready = status === "ready";
 
   // `keepBacklog` is the model's echoed policy (via state_update): false drops
@@ -54,11 +56,11 @@ export function SourcePanel({
   // driving the switch straight off it leaves it dead for a beat after a click.
   //
   // `pending` holds the value the user just asked for and drives the switch
-  // immediately (optimistic). It clears when the echo confirms it, or after a
-  // timeout that falls back to the echoed truth — the command send is
-  // fire-and-forget (it never rejects, and a rejected command comes back as a
-  // separate command_error banner), so without the timeout a request the model
-  // never applied would leave the switch stuck showing a lie.
+  // immediately (optimistic). It clears when the echo confirms it, when the
+  // call comes back refused (`run()` reads the refusal off the call and
+  // <CommandError /> shows why), or after a timeout that falls back to the
+  // echoed truth. `set_keep_backlog` declares no reply, so a resolved call
+  // only says the handler ran; the timeout covers an echo that never shows.
   const [pending, setPending] = useState<boolean | null>(null);
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const displayKeepBacklog = pending ?? keepBacklog;
@@ -80,7 +82,17 @@ export function SourcePanel({
     setPending(value);
     if (pendingTimer.current) clearTimeout(pendingTimer.current);
     pendingTimer.current = setTimeout(() => setPending(null), 4000);
-    void setKeepBacklog({ keep_backlog: value });
+    void run(
+      "set_keep_backlog",
+      () => setKeepBacklog({ keep_backlog: value }),
+      {
+        expectsReply: false,
+      },
+    ).then((outcome) => {
+      if (outcome.ok) return;
+      if (pendingTimer.current) clearTimeout(pendingTimer.current);
+      setPending(null);
+    });
   };
 
   const handleModeChange = (m: X2SourceMode) => {
@@ -146,7 +158,7 @@ export function SourcePanel({
             variant="secondary"
             size="sm"
             disabled={!ready}
-            onClick={() => reset()}
+            onClick={() => void run("reset", reset, { expectsReply: false })}
           >
             Reset
           </Button>

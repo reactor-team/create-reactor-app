@@ -17,7 +17,7 @@
 //   setPrompt({ prompt })                    — model commands
 //   useX2StateUpdate((msg) => …)             — model → client messages
 //   <X2MainVideoView />                      — the live output
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   X2Provider,
   useX2,
@@ -41,6 +41,7 @@ import { Stage } from "./components/Stage";
 import { SnapClip } from "./components/SnapClip";
 import { useSourcePublisher } from "./components/useSourcePublisher";
 import { REACTOR_API_URL } from "@/app/lib/config";
+import { CommandProvider, useCommand } from "@/app/lib/command";
 
 // JWT resolver passed to <X2Provider jwtToken>. js-sdk 3.x accepts a static
 // string or a resolver; the SDK calls a resolver on every Reactor API request,
@@ -94,20 +95,21 @@ export function X2App() {
       jwtToken={fetchToken}
       connectOptions={{ autoConnect: false }}
     >
-      <Workspace />
+      <CommandProvider>
+        <Workspace />
+      </CommandProvider>
     </X2Provider>
   );
 }
 
-const BANNER_TTL_MS = 6000;
-
 // The client tree. The model is the source of truth: it broadcasts a full
 // `state_update` snapshot on connect and after every observable change,
 // reduced into X2UiState by lib/state.ts. generation_stopped (reset
-// bookkeeping), reference_image_accepted (decoded dimensions), and
-// command_error (transient banner) are handled as discrete events on top.
+// bookkeeping) is handled as a discrete event on top; command replies and
+// refusals come back on each call (lib/command.tsx).
 function Workspace() {
-  const { status, lastError } = useX2();
+  const { status } = useX2();
+  const { dismiss: dismissRefusal } = useCommand();
 
   const [ui, setUi] = useState<X2UiState>(DEFAULT_UI_STATE);
   // Webcam is the default source; "video" streams a pre-recorded clip and
@@ -156,24 +158,6 @@ function Workspace() {
     };
   }, [imageUrl]);
 
-  // Command-failure banner: transient, not part of the reducer.
-  //
-  // The model reports a refusal as the command's own error reply now, not as a
-  // broadcast `command_error` message — that message is gone from the schema, so
-  // there is no `useX2CommandError` to subscribe to. A refused command resolves
-  // `undefined` and the reason lands on the SDK's `lastError`, which the effect
-  // below watches.
-  const [commandError, setCommandError] = useState<string | null>(null);
-  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showCommandError = (reason: string) => {
-    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-    setCommandError(reason);
-    bannerTimerRef.current = setTimeout(
-      () => setCommandError(null),
-      BANNER_TTL_MS,
-    );
-  };
-
   // Bumped on a user reset and used as a React key on children that hold
   // local draft state (prompt draft, reference preview), remounting them in
   // step with the model's reset — which clears prompt, reference image, and
@@ -200,38 +184,16 @@ function Workspace() {
     if (msg.reason === "reset") setResetNonce((n) => n + 1);
   });
 
-  // Surface a command failure. `lastError` is a persistent record — success
-  // never clears it — so banner only a value that is new to this render, and
-  // keep the last-seen one in a ref to tell "new failure" from "same failure
-  // still recorded".
-  const seenErrorRef = useRef(lastError);
-  useEffect(() => {
-    if (lastError && lastError !== seenErrorRef.current) {
-      showCommandError(`[${lastError.code}] ${lastError.message}`);
-    }
-    seenErrorRef.current = lastError;
-    // showCommandError is stable enough for this: it only touches refs and
-    // setState.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastError]);
-
   // Reset local state on full disconnect so a reconnect starts clean.
   useEffect(() => {
     if (status === "disconnected") {
       setUi(DEFAULT_UI_STATE);
-      setCommandError(null);
+      dismissRefusal();
       setVideoUrl(null);
       setImageUrl(null);
       setStageCleared(false);
     }
   }, [status]);
-
-  // Clean up the banner auto-dismiss timer on unmount.
-  useEffect(() => {
-    return () => {
-      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-    };
-  }, []);
 
   return (
     <div className="flex min-h-screen flex-col lg:h-screen lg:overflow-hidden">
@@ -255,12 +217,7 @@ function Workspace() {
         </section>
         <aside className="flex w-full flex-col gap-4 p-4 pt-1 lg:w-80 lg:shrink-0 lg:min-h-0 lg:overflow-y-auto lg:p-0">
           <StatusBadge />
-          {commandError && (
-            <CommandError
-              message={commandError}
-              onDismiss={() => setCommandError(null)}
-            />
-          )}
+          <CommandError />
           {publishError && (
             <p className="text-xs text-red-400">
               Publish error: {publishError}
