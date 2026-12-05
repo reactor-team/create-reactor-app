@@ -1,6 +1,7 @@
 "use client";
 
 import { useSanaStreaming } from "@reactor-models/sana-streaming";
+import { useCommand } from "../lib/command";
 import { IconButton } from "./ui";
 
 // Live-phase playback controls. Once generation has started, these replace the
@@ -10,8 +11,8 @@ import { IconButton } from "./ui";
 //
 // `generation_reset` is the correlated reply to `reset()` — it reaches the
 // connection that asked, not a broadcast listener — so the shell's cleanup
-// runs from `onReset` here, on the resolved await. A falsy reply means the
-// send failed, and `command_error` carries the reason.
+// runs from `onReset` here, on the resolved reply. A refused call comes back
+// from `run()` with the model's reason, which <CommandError /> shows.
 export function Playback({
   paused,
   onReset,
@@ -20,6 +21,7 @@ export function Playback({
   onReset: () => void;
 }) {
   const { pause, resume, reset, status } = useSanaStreaming();
+  const { run } = useCommand();
   const notReady = status !== "ready";
 
   return (
@@ -29,14 +31,14 @@ export function Playback({
           icon="play"
           label="Resume"
           disabled={notReady}
-          onClick={() => resume()}
+          onClick={() => void run("resume", resume)}
         />
       ) : (
         <IconButton
           icon="pause"
           label="Pause"
           disabled={notReady}
-          onClick={() => pause()}
+          onClick={() => void run("pause", pause)}
         />
       )}
       <IconButton
@@ -45,8 +47,8 @@ export function Playback({
         tone="danger"
         disabled={notReady}
         onClick={() =>
-          void reset().then((reply) => {
-            if (reply) onReset();
+          void run("reset", reset).then((outcome) => {
+            if (outcome.ok) onReset();
           })
         }
       />

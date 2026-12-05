@@ -1,7 +1,11 @@
 "use client";
 
-import { useSanaStreaming } from "@reactor-models/sana-streaming";
-import { useState } from "react";
+import {
+  useSanaStreaming,
+  useSanaStreamingCommandError,
+} from "@reactor-models/sana-streaming";
+import { useCallback, useRef, useState } from "react";
+import { useCommand } from "../lib/command";
 import { Button, Panel, cn, EYEBROW, FOCUS_RING } from "./ui";
 import { PROMPT_EXAMPLES } from "../lib/examples";
 
@@ -9,20 +13,27 @@ import { PROMPT_EXAMPLES } from "../lib/examples";
 // changed mid-stream at any time; the model applies them at the next chunk
 // boundary (about one chunk later). The parent keys this component on the
 // reset nonce, so a model generation_reset remounts it and clears the draft.
+//
+// `set_prompt` goes through `run()`: a refused call comes back with the
+// model's reason, which <CommandError /> shows.
 export function Prompt({ currentPrompt }: { currentPrompt: string | null }) {
   // docs:start apply-prompt
   const { setPrompt, status } = useSanaStreaming();
+  const { run } = useCommand();
+  const late = useLatePromptFailure();
   const [text, setText] = useState("");
 
   const ready = status === "ready";
-  const apply = (prompt: string) => {
+  const apply = async (prompt: string) => {
     if (!ready) return;
-    void setPrompt({ prompt });
+    late.reset();
+    const outcome = await run("set_prompt", () => setPrompt({ prompt }));
+    if (outcome.ok) late.watch();
   };
   // docs:end apply-prompt
   const applyPreset = (prompt: string) => {
     setText(prompt);
-    apply(prompt);
+    void apply(prompt);
   };
 
   return (
@@ -54,12 +65,17 @@ export function Prompt({ currentPrompt }: { currentPrompt: string | null }) {
       <Button
         variant="primary"
         size="md"
-        onClick={() => apply(text)}
+        onClick={() => void apply(text)}
         disabled={!text.trim() || !ready}
         className="mt-2 w-full"
       >
         Apply prompt
       </Button>
+      {late.reason && (
+        <p role="alert" className="mt-2 text-xs text-red-400">
+          Prompt not applied, the previous one stays active: {late.reason}
+        </p>
+      )}
       {currentPrompt && (
         <p
           title={currentPrompt}
@@ -73,4 +89,32 @@ export function Prompt({ currentPrompt }: { currentPrompt: string | null }) {
       )}
     </Panel>
   );
+}
+
+// A prompt the model accepted can still fail later. The model processes a
+// prompt when it edits the next chunk, so a prompt it cannot process is
+// reported about one chunk after `prompt_accepted`, as a `command_error` for
+// `set_prompt`, and the model keeps the prompt it accepted before. The call
+// resolved long before that, so this one failure cannot come off the call.
+// It is not a refusal: refusals come from `run()`. This hook reads the
+// broadcast only between an accepted `set_prompt` from this client and that
+// failure, and only for `set_prompt`.
+function useLatePromptFailure() {
+  const watching = useRef(false);
+  const [reason, setReason] = useState<string | null>(null);
+
+  useSanaStreamingCommandError((msg) => {
+    if (msg.command !== "set_prompt" || !watching.current) return;
+    watching.current = false;
+    setReason(msg.reason);
+  });
+
+  const watch = useCallback(() => {
+    watching.current = true;
+  }, []);
+  const reset = useCallback(() => {
+    watching.current = false;
+    setReason(null);
+  }, []);
+  return { reason, watch, reset };
 }
