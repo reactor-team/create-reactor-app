@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useXmaxX21 } from "@reactor-models/xmax-x2-1";
+import { useCommand } from "@/app/lib/command";
 import type { DiagnosticReporter } from "@/app/lib/errors";
 import { PROMPT_EXAMPLES } from "@/app/lib/examples";
 import { Button, Panel, cn, EYEBROW, FOCUS_RING } from "./ui";
@@ -11,6 +12,11 @@ import { Button, Panel, cn, EYEBROW, FOCUS_RING } from "./ui";
 // set and source frames are arriving. Mid-stream re-prompts apply from the
 // next generated block. The parent keys this component on the reset nonce,
 // so a model reset (generation_stopped) remounts it and clears the draft.
+//
+// `set_prompt` answers the caller with `prompt_accepted`, echoing the prompt
+// now in effect. That reply, not the click, is what confirms the prompt took:
+// a refused call resolves `undefined` and <CommandError /> shows the model's
+// reason, with the draft kept so it can be fixed and sent again.
 export function Prompt({
   activePrompt,
   referenceReady,
@@ -25,7 +31,10 @@ export function Prompt({
   onError: DiagnosticReporter;
 }) {
   const { setPrompt, status } = useXmaxX21();
+  const { run } = useCommand();
   const [text, setText] = useState("");
+  // The prompt the model last confirmed for this call, from `prompt_accepted`.
+  const [accepted, setAccepted] = useState<string | null>(null);
   const [requiresReference, setRequiresReference] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -41,8 +50,12 @@ export function Prompt({
     if (!canApply || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
+    setAccepted(null);
     try {
-      await setPrompt({ prompt: text });
+      const outcome = await run("set_prompt", () =>
+        setPrompt({ prompt: text })
+      );
+      if (outcome.ok && outcome.reply) setAccepted(outcome.reply.prompt);
     } catch (error) {
       onError(error, "set_prompt");
     } finally {
@@ -110,6 +123,13 @@ export function Prompt({
             : !sourceReady
               ? "Connect and choose a source before starting."
               : "Choose a preset or write an edit, then click Start Now. Leave empty for drag-only animation."}
+        </p>
+      )}
+      {accepted !== null && (
+        <p className="mt-2 text-xs text-zinc-400">
+          Accepted
+          {accepted.length ? `: “${accepted}”` : " (drag-only)"}. Applies from
+          the next block.
         </p>
       )}
       {activePrompt !== null && (

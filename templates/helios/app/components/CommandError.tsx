@@ -1,39 +1,35 @@
 "use client";
 
-import { useState } from "react";
-import { useHeliosCommandError, useHeliosState } from "@reactor-models/helios";
+import { useCommand } from "../lib/command";
 
-// Surface command_error messages from the model. Helios emits these
-// when a command fails its preconditions — for example, calling
-// `start` before any prompt has been set. Without this component
-// those failures are silent: the user clicks a button and nothing
-// happens.
+// The latest refused command and the model's reason — for example,
+// `start` before any prompt has been set. Every command in this app goes
+// through `run()` (lib/command.tsx), which reads the refusal off the call
+// that was refused. Without this component those failures are silent: the
+// user clicks a button and nothing happens.
 //
-// We clear the error on the next `state` snapshot, since any state
-// change implies the user has moved on from whatever triggered it.
+// The next command that succeeds clears it.
 export function CommandError() {
   // docs:start command-error
-  const [error, setError] = useState<{
-    command: string;
-    reason: string;
-  } | null>(null);
+  const { refusal, dismiss } = useCommand();
 
-  useHeliosCommandError((msg) => {
-    setError({ command: msg.command, reason: msg.reason });
-  });
-
-  useHeliosState(() => {
-    setError(null);
-  });
-
-  if (!error) return null;
+  if (!refusal) return null;
 
   return (
     <div className="rounded-lg border border-red-900/50 bg-red-950/20 p-3">
-      <span className="text-[10px] uppercase tracking-wider text-red-500">
-        {error.command} failed
-      </span>
-      <p className="mt-1 text-sm text-red-300">{error.reason}</p>
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[10px] uppercase tracking-wider text-red-500">
+          {refusal.command} failed
+        </span>
+        <button
+          onClick={dismiss}
+          className="text-xs text-red-400/70 hover:text-red-200"
+          title="Dismiss"
+        >
+          ✕
+        </button>
+      </div>
+      <p className="mt-1 text-sm text-red-300">{refusal.reason}</p>
     </div>
   );
   // docs:end command-error

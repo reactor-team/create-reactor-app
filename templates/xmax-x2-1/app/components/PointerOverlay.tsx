@@ -5,6 +5,7 @@ import {
   useXmaxX21,
   type XmaxX21SetPointersParams,
 } from "@reactor-models/xmax-x2-1";
+import { useCommand } from "@/app/lib/command";
 
 type Point = XmaxX21SetPointersParams["frames"][number][number];
 type Marker = Point & { left: number; top: number };
@@ -22,8 +23,13 @@ export function PointerOverlay({
   sourceTrack: MediaStreamTrack | null;
 }) {
   const { setPointers, status } = useXmaxX21();
-  const sendRef = useRef(setPointers);
-  sendRef.current = setPointers;
+  const { run } = useCommand();
+  // Sent at every source frame tick. Each send goes through `run()`, so a
+  // refused window (`invalid_points`) shows the model's reason.
+  const send = (params: XmaxX21SetPointersParams) =>
+    run("set_pointers", () => setPointers(params));
+  const sendRef = useRef(send);
+  sendRef.current = send;
   const rootRef = useRef<HTMLDivElement>(null);
   const pointsRef = useRef(new Map<number, Marker>());
   const windowRef = useRef<Point[][]>(emptyWindow());

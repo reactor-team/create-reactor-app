@@ -1,41 +1,35 @@
 "use client";
 
-import { useState } from "react";
-import {
-  useLingbotCommandError,
-  useLingbotState,
-} from "@reactor-models/lingbot";
+import { useCommand } from "../lib/command";
 
-// Surface command_error messages from the model. Lingbot emits these
-// when a command fails its preconditions — for example, calling
-// `start` before a prompt or an image has been set, or uploading a
-// file that isn't a valid image. Without this component those
-// failures are silent: the user clicks a button and nothing happens.
+// The latest refused command and the model's reason — for example,
+// `start` before a prompt or an image has been set (`no_prompt`,
+// `no_image`), or an upload that isn't a valid image (`invalid_image`).
+// Every command in this app goes through `run()` (lib/command.tsx), which
+// reads the refusal off the call that was refused. Without this component
+// those failures are silent: the user clicks a button and nothing happens.
 //
-// We clear the error on the next `state` snapshot, since any state
-// change implies the user has moved on from whatever triggered it.
+// The next command that succeeds clears it.
 export function CommandError() {
-  const [error, setError] = useState<{
-    command: string;
-    reason: string;
-  } | null>(null);
+  const { refusal, dismiss } = useCommand();
 
-  useLingbotCommandError((msg) => {
-    setError({ command: msg.command, reason: msg.reason });
-  });
-
-  useLingbotState(() => {
-    setError(null);
-  });
-
-  if (!error) return null;
+  if (!refusal) return null;
 
   return (
     <div className="rounded-lg border border-red-900/50 bg-red-950/20 p-3">
-      <span className="text-[10px] uppercase tracking-wider text-red-500">
-        {error.command} failed
-      </span>
-      <p className="mt-1 text-sm text-red-300">{error.reason}</p>
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[10px] uppercase tracking-wider text-red-500">
+          {refusal.command} failed
+        </span>
+        <button
+          onClick={dismiss}
+          className="text-xs text-red-400/70 hover:text-red-200"
+          title="Dismiss"
+        >
+          ✕
+        </button>
+      </div>
+      <p className="mt-1 text-sm text-red-300">{refusal.reason}</p>
     </div>
   );
 }

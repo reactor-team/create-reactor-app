@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useLongliveV2, useLongliveV2State } from "@reactor-models/longlive-v2";
 import type { LongliveV2StateMessage } from "@reactor-models/longlive-v2";
+import { useCommand } from "../lib/command";
 import { type BeatKind } from "../lib/storyboard-store";
 import { Panel, Button, SegmentedToggle, Icon, secs } from "./ui";
 
@@ -12,6 +13,7 @@ import { Panel, Button, SegmentedToggle, Icon, secs } from "./ui";
 export function Director() {
   const { status, setShot, sceneCut, scheduleShot, scheduleSceneCut } =
     useLongliveV2();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<LongliveV2StateMessage | null>(null);
   const [text, setText] = useState("");
   const [kind, setKind] = useState<BeatKind>("shot");
@@ -28,16 +30,23 @@ export function Director() {
   async function fire() {
     const prompt = text.trim();
     if (!prompt) return;
-    if (when === "now") {
-      if (kind === "cut") await sceneCut({ prompt });
-      else await setShot({ prompt });
-    } else {
-      const target = Math.max(sessionChunk + 1, atChunk);
-      if (kind === "cut")
-        await scheduleSceneCut({ prompt, at_session_chunk: target });
-      else await scheduleShot({ prompt, at_session_chunk: target });
-    }
-    setText("");
+    const target = Math.max(sessionChunk + 1, atChunk);
+    const outcome =
+      when === "now"
+        ? kind === "cut"
+          ? await run("scene_cut", () => sceneCut({ prompt }), {
+              expectsReply: false,
+            })
+          : await run("set_shot", () => setShot({ prompt }))
+        : kind === "cut"
+          ? await run("schedule_scene_cut", () =>
+              scheduleSceneCut({ prompt, at_session_chunk: target }),
+            )
+          : await run("schedule_shot", () =>
+              scheduleShot({ prompt, at_session_chunk: target }),
+            );
+    // Keep the text after a refusal so it can be fixed and sent again.
+    if (outcome.ok) setText("");
   }
   // docs:end director-fire
 

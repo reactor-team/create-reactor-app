@@ -6,6 +6,7 @@ import {
   useHeliosState,
   type HeliosStateMessage,
 } from "@reactor-models/helios";
+import { useCommand } from "../lib/command";
 
 // Live-phase panel. Renders only while the model is generating.
 //
@@ -19,6 +20,7 @@ import {
 // ImageStarter) takes over. That's the phase switch.
 export function NowPlaying() {
   const { status, pause, resume, reset } = useHelios();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<HeliosStateMessage | null>(null);
 
   useHeliosState((msg) => setSnapshot(msg));
@@ -59,21 +61,21 @@ export function NowPlaying() {
       <div className="mt-3 grid grid-cols-2 gap-2">
         {snapshot.running ? (
           <button
-            onClick={() => pause()}
+            onClick={() => void run("pause", pause)}
             className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
           >
             Pause
           </button>
         ) : (
           <button
-            onClick={() => resume()}
+            onClick={() => void run("resume", resume)}
             className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-brand-fg hover:opacity-90"
           >
             Resume
           </button>
         )}
         <button
-          onClick={() => reset()}
+          onClick={() => void run("reset", reset, { expectsReply: false })}
           className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm font-medium text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
         >
           Reset

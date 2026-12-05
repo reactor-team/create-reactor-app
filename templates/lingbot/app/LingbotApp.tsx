@@ -11,6 +11,7 @@ import { ScenePicker } from "./components/ScenePicker";
 import { CustomStart } from "./components/CustomStart";
 import { SnapClip } from "./components/SnapClip";
 import { Video } from "./components/Video";
+import { CommandProvider } from "./lib/command";
 
 // JWT resolver passed to <LingbotProvider jwtToken>. js-sdk 3.x accepts a static
 // string or a resolver; the SDK calls a resolver on every Reactor API hop
@@ -68,53 +69,56 @@ async function fetchToken(): Promise<string> {
 // state machine first-hand. Flip it on in your own product if you'd
 // rather skip straight to "ready".
 //
-// `getJwt` is an inline arrow on purpose. The provider auto-stabilizes
-// it via `useRef + useMemo`, so a parent re-render does NOT tear the
-// session down. Wrapping in `useCallback` is unnecessary.
+// `jwtToken` takes the module-scope `fetchToken` above, so its identity
+// never changes. The provider also auto-stabilizes the resolver via
+// `useRef + useMemo`, so a parent re-render does NOT tear the session
+// down — an inline arrow would be safe here too.
 export function LingbotApp() {
   return (
     <LingbotProvider jwtToken={fetchToken}>
-      <div className="flex min-h-screen flex-col">
-        <Header />
-        <main className="flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:gap-6 lg:p-6">
-          {/*
-           * The sidebar has two phases driven by `snapshot.started`:
-           *
-           *   - Setup  (waiting):    <ScenePicker />     + <CustomStart />
-           *   - Live   (generating): <NowPlaying />      + <MovementControls />
-           *                                              + <DynamicEvents />
-           *
-           * Each component subscribes to the snapshot via
-           * `useLingbotState` and returns null when it's not its phase.
-           * On disconnect, each component also clears its snapshot via
-           * a small useEffect — keeps the UI from showing stale data
-           * from the previous session after a reconnect.
-           *
-           * <DynamicEvents /> is the live-phase prompt-swap surface —
-           * one click appends a curated world-event sentence ("rain
-           * begins", "fog rolls in") to the active prompt and re-sends
-           * via `set_prompt`. The model picks it up on the next chunk.
-           *
-           * <SnapClip /> is model-agnostic — it only needs the base SDK
-           * to capture the last N seconds of the live stream — so it
-           * sits at the bottom of the sidebar and is visible whenever
-           * the connection is `"ready"`.
-           */}
-          <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
-            <StatusBadge />
-            <CommandError />
-            <NowPlaying />
-            <MovementControls />
-            <DynamicEvents />
-            <ScenePicker />
-            <CustomStart />
-            <SnapClip />
-          </aside>
-          <section className="flex-1">
-            <Video />
-          </section>
-        </main>
-      </div>
+      <CommandProvider>
+        <div className="flex min-h-screen flex-col">
+          <Header />
+          <main className="flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:gap-6 lg:p-6">
+            {/*
+             * The sidebar has two phases driven by `snapshot.started`:
+             *
+             *   - Setup  (waiting):    <ScenePicker />     + <CustomStart />
+             *   - Live   (generating): <NowPlaying />      + <MovementControls />
+             *                                              + <DynamicEvents />
+             *
+             * Each component subscribes to the snapshot via
+             * `useLingbotState` and returns null when it's not its phase.
+             * On disconnect, each component also clears its snapshot via
+             * a small useEffect — keeps the UI from showing stale data
+             * from the previous session after a reconnect.
+             *
+             * <DynamicEvents /> is the live-phase prompt-swap surface —
+             * one click appends a curated world-event sentence ("rain
+             * begins", "fog rolls in") to the active prompt and re-sends
+             * via `set_prompt`. The model picks it up on the next chunk.
+             *
+             * <SnapClip /> is model-agnostic — it only needs the base SDK
+             * to capture the last N seconds of the live stream — so it
+             * sits at the bottom of the sidebar and is visible whenever
+             * the connection is `"ready"`.
+             */}
+            <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
+              <StatusBadge />
+              <CommandError />
+              <NowPlaying />
+              <MovementControls />
+              <DynamicEvents />
+              <ScenePicker />
+              <CustomStart />
+              <SnapClip />
+            </aside>
+            <section className="flex-1">
+              <Video />
+            </section>
+          </main>
+        </div>
+      </CommandProvider>
     </LingbotProvider>
   );
 }

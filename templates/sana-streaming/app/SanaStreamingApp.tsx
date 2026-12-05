@@ -3,10 +3,10 @@
 import {
   SanaStreamingProvider,
   useSanaStreaming,
-  useSanaStreamingCommandError,
   useSanaStreamingState,
 } from "@reactor-models/sana-streaming";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { CommandProvider, useCommand } from "./lib/command";
 import { DEFAULT_STATE, type SanaMode } from "./lib/types";
 import { reduce } from "./lib/state";
 import { Header } from "./components/Header";
@@ -72,19 +72,20 @@ async function fetchToken(): Promise<string> {
 export function SanaStreamingApp() {
   return (
     <SanaStreamingProvider jwtToken={fetchToken}>
-      <Workspace />
+      <CommandProvider>
+        <Workspace />
+      </CommandProvider>
     </SanaStreamingProvider>
   );
 }
 
-const BANNER_TTL_MS = 6000;
-
 // The client tree. The model is the source of truth: only `state` messages
 // mutate the reducer, and every control gates off the reduced SanaState
-// rather than local guesses. Everything else (command_error banner,
-// generation_reset bookkeeping) is handled imperatively here.
+// rather than local guesses. Command replies and refusals come back on each
+// call (lib/command.tsx); generation_reset bookkeeping is handled here.
 function Workspace() {
   const { status } = useSanaStreaming();
+  const { dismiss: dismissRefusal } = useCommand();
 
   const [state, setState] = useState(DEFAULT_STATE);
   // Webcam is the default source; switch to a clip to stream a pre-recorded
@@ -114,18 +115,6 @@ function Workspace() {
     };
   }, [videoUrl]);
 
-  // command_error banner: transient, not part of the reducer.
-  const [commandError, setCommandError] = useState<string | null>(null);
-  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showCommandError = (reason: string) => {
-    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-    setCommandError(reason);
-    bannerTimerRef.current = setTimeout(
-      () => setCommandError(null),
-      BANNER_TTL_MS,
-    );
-  };
-
   // Bumped on generation_reset and used as a React key on the children that
   // hold local draft state (prompt draft), remounting them in step with the
   // model's reset.
@@ -139,16 +128,11 @@ function Workspace() {
   }, [state.running]);
 
   // The model is the source of truth: only the typed `state` snapshot feeds
-  // the reducer. command_error is handled imperatively below, through its
-  // own typed hook; the reset cleanup runs off the reply to `reset()`
-  // instead, since that message is correlated to the caller rather than
-  // broadcast (see handleGenerationReset).
+  // the reducer. The reset cleanup runs off the reply to `reset()` instead,
+  // since that message is correlated to the caller rather than broadcast
+  // (see handleGenerationReset).
   useSanaStreamingState((msg) => {
     setState((s) => reduce(s, msg));
-  });
-
-  useSanaStreamingCommandError((msg) => {
-    showCommandError(msg.reason);
   });
 
   // Invoked by Playback when `reset()` resolves with `generation_reset`.
@@ -161,17 +145,10 @@ function Workspace() {
   useEffect(() => {
     if (status === "disconnected") {
       setState(DEFAULT_STATE);
-      setCommandError(null);
+      dismissRefusal();
       setVideoUrl(null);
     }
   }, [status]);
-
-  // Clean up the banner auto-dismiss timer on unmount.
-  useEffect(() => {
-    return () => {
-      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-    };
-  }, []);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -194,12 +171,7 @@ function Workspace() {
         </section>
         <aside className="flex w-full flex-col gap-4 p-4 pt-1 lg:w-80 lg:shrink-0 lg:p-0">
           <StatusBadge />
-          {commandError && (
-            <CommandError
-              message={commandError}
-              onDismiss={() => setCommandError(null)}
-            />
-          )}
+          <CommandError />
           {publishError && (
             <p className="text-xs text-red-400">
               Publish error: {publishError}

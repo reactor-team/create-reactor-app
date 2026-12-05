@@ -1,6 +1,7 @@
 "use client";
 
 import { useLongliveV2 } from "@reactor-models/longlive-v2";
+import { useSessionError } from "../lib/command";
 
 import { Button, Panel, cn } from "./ui";
 
@@ -9,6 +10,10 @@ import { Button, Panel, cn } from "./ui";
 //
 // We surface every state visibly. Beginners learning the SDK should
 // *see* the transitions, not have them hidden behind a spinner.
+//
+// The error line shows connection failures only. A refused command is not
+// one: <CommandError /> shows those, so this reads `useSessionError()`
+// instead of the SDK's `lastError`, which also holds command refusals.
 const TONE: Record<string, { dot: string; label: string }> = {
   disconnected: { dot: "bg-zinc-500", label: "Disconnected" },
   connecting: { dot: "bg-blue-500 animate-pulse", label: "Connecting…" },
@@ -17,7 +22,8 @@ const TONE: Record<string, { dot: string; label: string }> = {
 };
 
 export function StatusBadge() {
-  const { status, lastError, connect, disconnect } = useLongliveV2();
+  const { status, connect, disconnect } = useLongliveV2();
+  const lastError = useSessionError();
   const tone = TONE[status] ?? TONE.disconnected;
   const idle = status === "disconnected";
 

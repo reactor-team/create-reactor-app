@@ -1,6 +1,7 @@
 "use client";
 
 import { useSanaStreaming } from "@reactor-models/sana-streaming";
+import { useCommand } from "../lib/command";
 import { cn, EYEBROW } from "./ui";
 
 // Noise seed — a pre-start setting. The model reads it when generation begins
@@ -8,6 +9,7 @@ import { cn, EYEBROW } from "./ui";
 // appears in the Input panel's setup view; change it then reset to re-seed.
 export function SeedField({ modelSeed }: { modelSeed: number }) {
   const { setSeed, status } = useSanaStreaming();
+  const { run } = useCommand();
   const notReady = status !== "ready";
 
   return (
@@ -21,7 +23,12 @@ export function SeedField({ modelSeed }: { modelSeed: number }) {
         min={0}
         defaultValue={modelSeed}
         disabled={notReady}
-        onBlur={(e) => void setSeed({ seed: +e.target.value })}
+        onBlur={(e) => {
+          const seed = +e.target.value;
+          void run("set_seed", () => setSeed({ seed }), {
+            expectsReply: false,
+          });
+        }}
         className={cn(
           "w-20 rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1 font-mono text-xs text-zinc-200 outline-none transition focus:border-brand/60 disabled:opacity-40",
         )}

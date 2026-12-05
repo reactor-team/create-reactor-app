@@ -7,6 +7,7 @@ import {
   useHeliosState,
   type HeliosStateMessage,
 } from "@reactor-models/helios";
+import { useCommand } from "../lib/command";
 import { IMAGE_SCENES, type Scene } from "../lib/prompts";
 
 // Image-to-video inputs. There are two distinct flows here:
@@ -39,6 +40,7 @@ import { IMAGE_SCENES, type Scene } from "../lib/prompts";
 // Setup-phase panel. Hidden once generation has started.
 export function ImageStarter() {
   const { status, uploadFile, setImage, setConditioning, start } = useHelios();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<HeliosStateMessage | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -64,15 +66,19 @@ export function ImageStarter() {
   // `image_accepted`, `conditions_ready(True, True)`, and a fresh
   // state snapshot in one go. Because both pieces of conditioning ride
   // on a single message, the following `start` can't slip past them
-  // on the wire — we don't have to await any acknowledgment here.
+  // on the wire. We still read the reply: a refused `set_conditioning`
+  // (an image that does not decode, say) stops here, before `start`.
   // docs:start start-from-example
   async function startFromExample(scene: Scene & { imageUrl: string }) {
     setBusy(scene.label);
     try {
       const blob = await fetch(scene.imageUrl).then((r) => r.blob());
       const ref = await uploadFile(blob, { name: `${scene.id}.jpg` });
-      await setConditioning({ prompt: scene.initial.text, image: ref });
-      await start();
+      const conditioned = await run("set_conditioning", () =>
+        setConditioning({ prompt: scene.initial.text, image: ref }),
+      );
+      if (!conditioned.ok) return;
+      await run("start", start, { expectsReply: false });
     } finally {
       setBusy(null);
     }
@@ -88,7 +94,7 @@ export function ImageStarter() {
     setBusy(file.name);
     try {
       const ref = await uploadFile(file);
-      await setImage({ image: ref });
+      await run("set_image", () => setImage({ image: ref }));
     } finally {
       setBusy(null);
     }

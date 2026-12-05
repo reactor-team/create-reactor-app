@@ -31,7 +31,7 @@ A chunk is 29 frames (~1.2s at 24fps). Two counters arrive on every `chunk_compl
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Connection**             | `useLongliveV2()` → `status`, `connect()`, `disconnect()`. Four states: disconnected → connecting → waiting → ready.           |
 | **Commands (you send)**    | `useLongliveV2()` → `setShot`, `sceneCut`, `scheduleShot`, `scheduleSceneCut`, `start`, `pause`, `resume`, `reset`, `setSeed`. |
-| **Messages (you receive)** | `useLongliveV2State((msg) => …)`, `useLongliveV2CommandError((msg) => …)`.                                                     |
+| **Messages (you receive)** | `useLongliveV2State((msg) => …)`, plus the reply each awaited command resolves with.                                           |
 | **Tracks**                 | `<LongliveV2MainVideoView />` — pre-bound `<ReactorView track="main_video">`.                                                  |
 
 ## The UI phase model
@@ -56,7 +56,7 @@ The authored plan is **client state**, not model state — it lives in `app/lib/
 | The model | Reaches you | LongLive 2 commands |
 | --- | --- | --- |
 | **answers** the command that asked | the awaited call's return value — and the **sending** connection's `message` event | `setShot`, `scheduleShot`, `scheduleSceneCut`, `pause`, `resume`, `reset` |
-| **broadcasts** to every connection | the per-message hooks | `state`, `chunk_complete`, `command_error`, `scene_cut`, `generation_started` / `complete` |
+| **broadcasts** to every connection | the per-message hooks | `state`, `chunk_complete`, `scene_cut`, `generation_started` / `complete` |
 | answers with **nothing** | the await resolves `undefined`; nothing reaches the message event | `start`, `sceneCut`, `setSeed` |
 
 - **An answer is addressed to the one connection that asked.** There it resolves
@@ -65,16 +65,55 @@ The authored plan is **client state**, not model state — it lives in `app/lib/
   in-flight call it answers. Read the result off the awaited call. Anything a
   second client must also see has to broadcast, which is what the `state`
   snapshot is for.
-- **None of them reject.** A refusal arrives as a broadcast `command_error` and
-  resolves the call with `undefined`; so does a send that never completed, with the
-  reason on `lastError`. `try/catch` is not how you detect a failed command.
+- **None of them reject.** A refused command resolves `undefined`, and so does a
+  send that never completed. `try/catch` is not how you detect a failed command.
+  Send every command through `run()` from `app/lib/command.tsx`, which reads the
+  refusal off the call — see [Refusals](#refusals-read-them-off-the-call).
 - **The opener is `set_shot` + `start`.** Everything authored after the opener is scheduled (`schedule_*`) at an absolute `session_chunk`, then `start` runs them.
 - **Live "now" beats** are `set_shot` / `scene_cut` (next boundary). **Scheduled** beats are `schedule_shot` / `schedule_scene_cut`.
 - **No `unschedule` yet.** You can't move or cancel a scheduled beat once it's on the model — only `reset` clears everything. Compose before `start`, or fire live. (A future `unschedule` command would unlock live drag-editing.)
 
+## Refusals: read them off the call
+
+A refused command fails its own call with a stable code: the await resolves
+`undefined`, and the SDK raises its `error` event with
+`operation: "sendCommand"`, the code, and a message of the form
+`command 'set_shot' failed (empty_prompt): <reason>`. Only the connection that
+sent the command is told. `run()` in `app/lib/command.tsx` collects that event
+for the span of one call and hands back either the reply or the refusal:
+
+```tsx
+const { run } = useCommand();
+const outcome = await run("set_shot", () => setShot({ prompt }));
+if (!outcome.ok) {
+  outcome.refusal.code; // "empty_prompt"
+  outcome.refusal.reason; // the model's reason, for the person using the app
+}
+```
+
+`run()` also records the refusal for `<CommandError>`, and the next successful
+command clears it. `undefined` from a command that declares a reply (`setShot`,
+`scheduleShot`, `scheduleSceneCut`, `pause`, `resume`, `reset`) with no failure
+attached is still a refusal. `start`, `sceneCut`, and `setSeed` declare no reply,
+so pass `{ expectsReply: false }` and only a failure counts. `StatusBadge` reads
+`useSessionError()` rather than `lastError`, because `lastError` holds refusals
+too and a refusal is not a lost connection.
+
+| Command                               | Codes                                           |
+| ------------------------------------- | ----------------------------------------------- |
+| `set_shot`, `scene_cut`               | `empty_prompt`, `run_finished`                  |
+| `schedule_shot`, `schedule_scene_cut` | `empty_prompt`, `invalid_chunk`, `run_finished` |
+| `start`                               | `no_prompt`, `run_finished`                     |
+| `pause`                               | `not_generating`, `already_paused`              |
+| `resume`                              | `not_paused`                                    |
+
+`reset` and `set_seed` always succeed. Do not listen for the `command_error`
+broadcast (`useLongliveV2CommandError`): the call is where the refusal belongs,
+and the broadcast reaches every client in the session.
+
 ## Receiving messages
 
-The `state` snapshot is the source of truth: `running`, `started`, `paused`, `current_chunk`, `session_chunk`, `current_prompt`, `seed`, `scheduled_shots`, `scheduled_scene_cuts`. Surface `command_error` (`<CommandError>`) so a rejected beat (empty prompt, wrong state, past chunk) is never silent.
+The `state` snapshot is the source of truth: `running`, `started`, `paused`, `current_chunk`, `session_chunk`, `current_prompt`, `seed`, `scheduled_shots`, `scheduled_scene_cuts`. `<CommandError>` shows the latest refusal `run()` recorded, so a rejected beat (empty prompt, wrong state, finished run) is never silent.
 
 `useLongliveV2ShotSet`, `ShotScheduled`, `SceneCutScheduled`, `GenerationPaused`, `GenerationResumed` and `GenerationReset` are answers, so they only ever fire on the connection that sent the command. Don't build the timeline or the phase gate on them — read `state`, which broadcasts.
 
@@ -125,7 +164,7 @@ ones it created. Your `rk_` API key never leaves the server.
 
 ## Capturing clips
 
-`<SnapClip>` uses the base `@reactor-team/js-sdk` (`useReactor`, `ClipPlayer`, `ClipDownloadButton`) — recording is model-agnostic and not re-exported by the typed package. Drop it in unchanged for any model.
+`<SnapClip>` uses the base `@reactor-team/js-sdk` (`useReactor`, `ClipPlayer`, `ClipDownloadButton`) — recording is model-agnostic and not re-exported by the typed package. Drop it in unchanged for any model. `app/lib/command.tsx` is the other model-agnostic file on the base SDK: it reads refusals off its `error` event.
 
 ## Common mistakes
 
@@ -143,6 +182,6 @@ ones it created. Your `rk_` API key never leaves the server.
 2. Status-gate every command on `status === "ready"`.
 3. Use the typed `useLongliveV2()` methods; subscribe via `useLongliveV2State`.
 4. Keep authored plan in the store, live position from the snapshot.
-5. Surface failures via `command_error`.
+5. Send every command through `run()`, so `<CommandError>` shows its refusal.
 6. Full-paragraph prompts; respect the 48-chunk-per-scene budget.
 7. Brand colors via the `bg-brand` / `text-active` Tailwind tokens (from `@reactor-team/ui`).

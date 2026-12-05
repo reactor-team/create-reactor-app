@@ -12,6 +12,7 @@ import {
   preferredPrompt,
   type StateMessage,
 } from "../lib/visko";
+import { useCommand } from "../lib/command";
 
 // Live-phase panel. The transport + current-run readout a reader reaches
 // for once a generation is going.
@@ -28,6 +29,7 @@ import {
 // cut). The "Run finished" CTA below exists for exactly that moment.
 export function NowPlaying() {
   const s = useViskoOrbisStable();
+  const { run } = useCommand();
   const status = s.status;
   const [snapshot, setSnapshot] = useState<StateMessage | null>(null);
   const [finished, setFinished] = useState(false);
@@ -100,21 +102,21 @@ export function NowPlaying() {
       <div className="mt-3 grid grid-cols-2 gap-2">
         {snapshot.running ? (
           <button
-            onClick={() => sendPause(s)}
+            onClick={() => void run("pause", () => sendPause(s))}
             className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
           >
             Pause
           </button>
         ) : (
           <button
-            onClick={() => sendResume(s)}
+            onClick={() => void run("resume", () => sendResume(s))}
             className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-brand-fg hover:opacity-90"
           >
             Resume
           </button>
         )}
         <button
-          onClick={() => sendReset(s)}
+          onClick={() => void run("reset", () => sendReset(s))}
           className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm font-medium text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
         >
           Reset
@@ -130,13 +132,15 @@ export function NowPlaying() {
           </p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button
-              onClick={() => sendStart(s)}
+              onClick={() =>
+                void run("start", () => sendStart(s), { expectsReply: false })
+              }
               className="rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-brand-fg hover:opacity-90"
             >
               Start again
             </button>
             <button
-              onClick={() => sendReset(s)}
+              onClick={() => void run("reset", () => sendReset(s))}
               className="rounded-md border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
             >
               Reset scene

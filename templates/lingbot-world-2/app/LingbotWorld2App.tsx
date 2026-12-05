@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Header } from "@/components/Header";
 import { SnapClip } from "@/components/SnapClip";
 import { LingbotWorldController } from "@/components/lingbot-world-2/LingbotWorldController";
+import { CommandProvider } from "@/app/lib/command";
 
 // Reactor Platform the SDK connects to. Override with
 // NEXT_PUBLIC_REACTOR_API_URL in .env.local if you need a different one.
@@ -212,10 +213,14 @@ export function LingbotWorld2App() {
       <div className="relative h-screen flex flex-col overflow-hidden bg-zinc-950">
         <Header />
         <LingbotWorld2Provider apiUrl={API_URL} jwtToken={fetchToken}>
-          <div className="relative z-10 shrink-0">
-            <StatusBar />
-          </div>
-          <MainContent />
+          {/* Holds the latest command refusal; every command the
+              controller sends goes through its `run()`. */}
+          <CommandProvider>
+            <div className="relative z-10 shrink-0">
+              <StatusBar />
+            </div>
+            <MainContent />
+          </CommandProvider>
         </LingbotWorld2Provider>
       </div>
     </>

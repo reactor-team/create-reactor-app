@@ -24,7 +24,7 @@ The frontend's job is to (a) start the generation with a valid image + prompt, (
 | **Messages**   | Things the model sends BACK to you — acks, chunk ticks, and the `state` snapshot.  | `useLingbotWorld2Message((m) => …)` (this app uses the catch-all; per-message typed hooks also exist)                                                                                                                                                                   |
 | **Tracks**     | The model's video output, rendered as a live `MediaStreamTrack`.                   | `<LingbotWorld2MainVideoView />`                                                                                                                                                                                                                                        |
 
-You almost never have to drop below this surface. If you find yourself reaching for `@reactor-team/js-sdk` directly, stop and re-read the typed hooks list — there's likely a typed hook you're missing. The one documented exception is the recording surface (see [Capturing clips](#capturing-clips) below), which is a base-SDK feature that the typed packages deliberately do not re-export.
+You almost never have to drop below this surface. If you find yourself reaching for `@reactor-team/js-sdk` directly, stop and re-read the typed hooks list — there's likely a typed hook you're missing. The documented exceptions are both model-agnostic: the recording surface (see [Capturing clips](#capturing-clips) below), a base-SDK feature the typed packages deliberately do not re-export, and [`app/lib/command.tsx`](../app/lib/command.tsx), which reads command refusals off the base SDK's `error` event.
 
 Two commands the published schema doesn't declare yet (`set_kv_cache_reset`, `trigger_kv_cache_reset`) go through the raw `sendCommand("…", {...})` escape hatch — with a comment explaining why. When the schema catches up, migrate them to the typed methods and delete the comment.
 
@@ -167,28 +167,33 @@ The controller subscribes once with the catch-all `useLingbotWorld2Message` and 
 | `generation_started`                                   | Generation began; carries `chunk_num`.                                                                                                                                            |
 | `chunk_complete`                                       | **The heartbeat of the live phase.** Carries `chunk_index` and `active_action`. The app advances jump arcs, consumes crouch dips, and sends the next `set_camera_pose` from here. |
 | `generation_complete`                                  | The run finished on its own.                                                                                                                                                      |
-| `command_error`                                        | A command was rejected. **Always surfaced** — the app shows it as a 4-second toast (`errorToast`).                                                                                |
 | `prompt_accepted` / `image_accepted`                   | Answers to `set_prompt` / `set_image`, so they reach **only the connection that sent the command** — read them off the awaited call. `image_accepted` carries the accepted `width` / `height`. |
 | `generation_paused` / `resumed` / `reset`              | Answers to `pause` / `resume` / `reset`, so likewise **sender-only**. Clear per-session scene state off the resolved `reset()` call rather than waiting for the message.           |
 
 Two rules to keep when extending:
 
 1. **Clear everything on disconnect.** The controller has a `useEffect` on `status === "disconnected"` that resets every piece of session state — held keys, arcs, refs, previews. If you add new session state (a new ref, a new held-input), add its reset there too, or the next session starts haunted by the last one.
-2. **Surface `command_error` for new commands automatically.** The existing toast handles any command, because `command_error` broadcasts. Don't reach for `try/catch` or `.catch()` around a command: they never reject, so a `catch` is dead code — the toast is the error path. A fire-and-forget command is written `void lw2.setSeed({ seed })`.
+2. **Send every new command through `send()`.** `send(command, call, options)` in the controller runs the call through `run()` (`app/lib/command.tsx`), which reads the refusal off that call, and shows the model's reason as a 4-second toast (`errorToast`). Don't reach for `try/catch` or `.catch()` around a command: they never reject, so a `catch` is dead code. A fire-and-forget command is written `void send("set_seed", () => lw2.setSeed({ seed }), { expectsReply: false })`; pass `expectsReply: false` for every command whose schema declares no reply.
 
 ## Sending commands — where the result arrives
 
 A command resolves when the model's handler has finished, and carries whatever
-that handler answered with. **None of them reject:** a refusal arrives as a
-broadcast `command_error` and resolves the call with `undefined`, and so does a
-send that never completed, with the reason on `lastError`.
+that handler answered with. **None of them reject:** a refused command fails
+its own call. The call resolves `undefined`, and the SDK raises the failure on
+its `error` event with `operation: "sendCommand"`, the model's stable code
+(`no_prompt`, `not_paused`, `kv_cache_reset_off`, …) and its reason. A send that
+never completed resolves `undefined` the same way. `run()` in
+`app/lib/command.tsx` collects that event for the span of one call, so the
+controller learns about a refusal from the call itself. The model also
+broadcasts a legacy `command_error` to every connection; the app does not read
+it, because it also reaches clients that did not send the command.
 
 Which way the model answers decides where your code reads the result:
 
 | The model | Reaches you | LingBot World 2 commands |
 | --- | --- | --- |
 | **answers** the command that asked | the awaited call's return value — and the **sending** connection's `message` event | `setPrompt`, `setImage`, `pause`, `resume`, `reset` |
-| **broadcasts** to every connection | `useLingbotWorld2Message` and the per-message hooks | `state`, `chunk_complete`, `command_error`, `conditions_ready`, `generation_started` / `complete` |
+| **broadcasts** to every connection | `useLingbotWorld2Message` and the per-message hooks | `state`, `chunk_complete`, `conditions_ready`, `generation_started` / `complete` |
 | answers with **nothing** | the await resolves `undefined`; nothing reaches the message event | `start`, `triggerKvCacheReset`, and the movement / camera-pose / knob setters |
 
 An answer is **addressed**: the runtime sends it to the one connection whose
@@ -205,19 +210,26 @@ The canonical start flow lives in `applyScene()`:
 2. If generating, `await reset()` first. The resolved await **is** the
    confirmation the model cleared — there is no need to sleep after it.
 3. `await uploadFile(file)` → `FileRef`, then
-   `const accepted = await setImage({ image: ref })`. That resolves once the model
-   has decoded the image, and carries the accepted `width` / `height`.
-4. `await setPrompt({ prompt: composePrompt(scene, …) })`.
-5. `await start()`.
+   `run("set_image", () => setImage({ image: ref }))`. That resolves once the
+   model has decoded the image, and its reply carries the accepted `width` /
+   `height`.
+4. `send("set_prompt", () => setPrompt({ prompt: composePrompt(scene, …) }))`.
+5. `send("start", () => start(), { expectsReply: false })`.
+
+Each step stops the chain when its outcome is not `ok`, and the toast shows the
+refusal.
 
 ```tsx
 async function startScene(scene: StructuredScene, file: File) {
   const ref = await uploadFile(file);
-  const accepted = await setImage({ image: ref });
-  if (!accepted) return; // refused; the command_error toast already fired
-  setImageInfo({ w: accepted.width, h: accepted.height });
-  await setPrompt({ prompt: composePrompt(scene, false, []) });
-  await start();
+  const image = await send("set_image", () => setImage({ image: ref }));
+  if (!image.ok || !image.reply) return; // refused; send() toasted the reason
+  setImageInfo({ w: image.reply.width, h: image.reply.height });
+  const prompted = await send("set_prompt", () =>
+    setPrompt({ prompt: composePrompt(scene, false, []) }),
+  );
+  if (!prompted.ok) return;
+  await send("start", () => start(), { expectsReply: false });
 }
 ```
 
@@ -378,7 +390,7 @@ Rules:
 
 ## Common mistakes when extending
 
-1. **Reaching for `@reactor-team/js-sdk` directly for model work.** Everything model-specific is on `@reactor-models/lingbot-world-2`. The one allowed exception is the recording surface — see [Capturing clips](#capturing-clips).
+1. **Reaching for `@reactor-team/js-sdk` directly for model work.** Everything model-specific is on `@reactor-models/lingbot-world-2`. The allowed exceptions are the recording surface — see [Capturing clips](#capturing-clips) — and the model-agnostic refusal reader in `app/lib/command.tsx`.
 2. **Adding a second `setCameraPose` call site.** One sender per chunk (`sendCameraPoseChunk()`), fed by refs. A second sender silently overwrites the first and motion becomes non-deterministic.
 3. **Sending prompts outside `recomputePromptAndSend()`.** Breaks dedupe and makes the Show-prompt inspector lie.
 4. **Forgetting the neutral value on key release.** Movement axes hold their last value. Pair every `"forward"` with an `"idle"`, and use the key stacks so overlapping presses resolve correctly.
@@ -386,7 +398,7 @@ Rules:
 6. **Keyboard listeners that hijack typing.** Every handler early-returns when the event originates in an `INPUT` / `TEXTAREA` / contentEditable. Copy that guard into new bindings, and `preventDefault()` on handled keys so arrows don't scroll the page.
 7. **Asymmetric vertical patterns by accident.** Equal up-steps and down-steps returns the camera to its starting height; unequal counts drift it. Fine if intentional — see [Symmetry](#symmetry--return-to-origin).
 8. **Overwriting the user's scene edits.** Reads go through `effectiveSceneFor(id)`; writes go into the override store. Never mutate the pristine constants from `lib/lingbot-cases/`.
-9. **Blocking `start()` on nothing.** `start` requires both a prompt and an image; the model rejects it with `command_error` otherwise. The Start button's `startBlockerReason` tells the user which half is missing — keep that pattern for new preconditions.
+9. **Blocking `start()` on nothing.** `start` requires both a prompt and an image; the model refuses it with `no_prompt` or `no_image` otherwise. The Start button's `startBlockerReason` tells the user which half is missing — keep that pattern for new preconditions.
 10. **Importing `@reactor-team/ui` React components into Server Components.** Runtime error, not build error. Use the theme tokens.
 11. **One-line prompts.** Paragraph length minimum, explicit camera framing, present-continuous event clauses. The bundled scenes are the reference density.
 12. **Storing `Clip` objects or sharing clip URLs.** They expire in minutes. Download the MP4 if you need an artifact.
@@ -403,7 +415,7 @@ Before merging a new control or feature:
 - [ ] New session state resets in the disconnect effect (and on `generation_reset` where appropriate)
 - [ ] Keyboard handlers ignore events from inputs/textareas and `preventDefault()` handled keys
 - [ ] Key-release sends the neutral value for any state-based axis
-- [ ] `command_error` still surfaces (don't swallow it)
+- [ ] Every command goes through `send()`, so its refusal still surfaces as a toast (don't call the typed methods bare)
 - [ ] New scenes are paragraph prompts with explicit camera framing; new event clauses are single environmental sentences
 - [ ] Colors via theme utilities / `components/ui` primitives, not raw hex
-- [ ] No `@reactor-team/js-sdk` imports outside `components/SnapClip.tsx` (recording is the documented exception)
+- [ ] No `@reactor-team/js-sdk` imports outside `components/SnapClip.tsx` and `app/lib/command.tsx` (recording and refusal reading are the documented exceptions)

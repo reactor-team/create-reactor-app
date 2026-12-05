@@ -54,7 +54,7 @@ Plus the model's ancillary surface, deliberate and small: **resolution** (a pick
   - Resolution/seed/audio are **start-time** settings; change them before `start`, not mid-run.
   - A non-16:9 reference image squashes to 832×480 with no crop.
 - **Add an audio prompt later on purpose** only if you've measured it. The example leaves `set_audio_prompt` unset on purpose (feeding a scene description makes audio worse than omitting it).
-- **Acks are the awaited call, not a listener (js-sdk 3.0.0+).** Every per-command confirmation on this wire — `prompt_accepted`, `image_accepted`, `resolution_accepted`, `audio_enabled_accepted`, and generation pause/resume — is the correlated reply the **awaited** call resolves with, delivered to the calling connection only. The typed methods carry that in their signatures: `setResolution()` resolves with `ResolutionAcceptedMessage | undefined`. `state` / `chunk_complete` / `generation_started` / `generation_complete` / `command_error` still do broadcast. So `await sendSetPrompt(s, p)` resolving IS the ack — don't listen for it.
+- **Acks are the awaited call, not a listener (js-sdk 3.0.0+).** Every per-command confirmation on this wire — `prompt_accepted`, `image_accepted`, `resolution_accepted`, `audio_enabled_accepted`, and generation pause/resume — is the correlated reply the **awaited** call resolves with, delivered to the calling connection only. The typed methods carry that in their signatures: `setResolution()` resolves with `ResolutionAcceptedMessage | undefined`. `state` / `chunk_complete` / `generation_started` / `generation_complete` still do broadcast. So `await sendSetPrompt(s, p)` resolving IS the ack — don't listen for it. A refusal resolves `undefined` and is read off the same call: every command goes through `run()` in `app/lib/command.tsx`, and `StatusBadge` shows the latest refusal.
 
 ## Talking to the model
 
@@ -63,15 +63,17 @@ This example drives the published typed client, `@reactor-models/visko-orbis-dyn
 commands as named methods — `setPrompt`, `setImage`, `setSeed`,
 `setResolution`, `setAudioEnabled`, `start`, `pause`, `resume`, `reset` — so
 no wire strings appear in component code. Messages arrive on typed per-type
-hooks (`useViskoOrbisDynamicState`, `…CommandError`, `…GenerationStarted`,
+hooks (`useViskoOrbisDynamicState`, `…GenerationStarted`,
 `…ChunkComplete`), aliased once in [`app/lib/visko.ts`](app/lib/visko.ts) to
 keep the long names in one place.
 
-The one place the app reaches past the typed package is
-[`app/components/SnapClip.tsx`](app/components/SnapClip.tsx), which imports
-the recording surface from `@reactor-team/js-sdk`. That is deliberate:
-recording is model-agnostic and the typed packages re-export none of its
-components. Anything that depends on this model's events, messages, or
+The app reaches past the typed package in two places, both model-agnostic.
+[`app/components/SnapClip.tsx`](app/components/SnapClip.tsx) imports the
+recording surface from `@reactor-team/js-sdk`, because the typed packages
+re-export none of its components. [`app/lib/command.tsx`](app/lib/command.tsx)
+reads command refusals off the base SDK's `error` event: a refused command
+resolves `undefined`, and `run()` hands the model's code and reason to
+`StatusBadge`. Anything that depends on this model's events, messages, or
 commands belongs on the typed package instead.
 
 ## Sibling example

@@ -7,6 +7,7 @@ import {
   type FileRef,
   type LingbotWorld2Message,
 } from "@reactor-models/lingbot-world-2";
+import { useCommand } from "@/app/lib/command";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -419,17 +420,19 @@ function HoldChip({
 
 export function LingbotWorldController({ className }: { className?: string }) {
   // Typed LingBot World 2 surface. The setter methods (lw2.setPrompt, …) are
-  // per-render wrappers around the store's stable `sendCommand`, so callbacks
-  // keep `sendCommand` as their dependency anchor — a stale `lw2` closure
-  // still drives the same underlying store. Every command the app sends is
+  // per-render wrappers around the store's stable `sendCommand`, so a stale
+  // `lw2` closure still drives the same underlying store; callbacks keep the
+  // stable `send()` (below) as their dependency anchor. Every command the app sends is
   // declared in the published schema, so the raw `sendCommand` escape hatch
   // is no longer used directly. Commands with a declared reply resolve with
   // it (`setPrompt` → `prompt_accepted`, `setImage` → `image_accepted`,
   // `pause`/`resume`/`reset` → `generation_*`); the rest resolve `undefined`
-  // once the model's handler has run. None of them reject — failures land
-  // on the `command_error` broadcast (→ toast) and `lastError`.
+  // once the model's handler has run. None of them reject: a refused
+  // command resolves `undefined` too, and the model's code and reason come
+  // back on that same call. Every command goes through `send()` below,
+  // which reads the refusal off the call (app/lib/command.tsx) and toasts it.
   const lw2 = useLingbotWorld2();
-  const { status, sendCommand, uploadFile } = lw2;
+  const { status, uploadFile } = lw2;
 
   const isReady = status === "ready";
 
@@ -455,6 +458,26 @@ export function LingbotWorldController({ className }: { className?: string }) {
   const [activeAction, setActiveAction] = useState<string>("still");
   const [tspSize, setTspSize] = useState<number | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
+
+  // Send one command and toast its refusal. `run()` collects the SDK's
+  // `error` event for the span of this call, so the toast names the command
+  // that was refused and the model's reason (`start` → `no_prompt`). Pass
+  // `expectsReply: false` for a command whose schema declares no reply.
+  const { run } = useCommand();
+  const send = useCallback(
+    async <T,>(
+      command: string,
+      call: () => Promise<T | undefined>,
+      options?: { expectsReply?: boolean },
+    ) => {
+      const outcome = await run(command, call, options);
+      if (!outcome.ok) {
+        setErrorToast(`${outcome.refusal.command}: ${outcome.refusal.reason}`);
+      }
+      return outcome;
+    },
+    [run],
+  );
 
   const [moveL, setMoveL] = useState<MoveL>("idle");
   const [moveLat, setMoveLat] = useState<MoveLat>("idle");
@@ -670,14 +693,6 @@ export function LingbotWorldController({ className }: { className?: string }) {
   useEffect(() => {
     isReadyRef.current = isReady;
   }, [isReady]);
-  // Mirror of the store's `lastError`, readable mid-await. The store field
-  // captured in an async closure is a render-time snapshot; the ref follows
-  // re-renders, so a comparison against a pre-call snapshot sees errors that
-  // arrived during the call.
-  const lastErrorRef = useRef(lw2.lastError);
-  useEffect(() => {
-    lastErrorRef.current = lw2.lastError;
-  }, [lw2.lastError]);
   const isApplyingExampleRef = useRef(false);
 
   const lastSentPromptRef = useRef<string>("");
@@ -726,14 +741,15 @@ export function LingbotWorldController({ className }: { className?: string }) {
     if (next === lastSentPromptRef.current) return;
     lastSentPromptRef.current = next;
     if (isReadyRef.current) {
-      // Resolves with the correlated `prompt_accepted` reply (or
-      // `undefined` when the send fails — the model's `command_error`
-      // broadcast carries the reason to the toast).
-      void lw2.setPrompt({ prompt: next }).then((reply) => {
-        if (reply) setHasPrompt(true);
-      });
+      // Resolves with the correlated `prompt_accepted` reply; a refusal
+      // resolves `undefined` and `send()` toasts the reason.
+      void send("set_prompt", () => lw2.setPrompt({ prompt: next })).then(
+        (outcome) => {
+          if (outcome.ok) setHasPrompt(true);
+        },
+      );
     }
-  }, [sendCommand]);
+  }, [send]);
   // Ref indirection so the per-chunk message handler can drop the jump
   // sentence when the arc ends without capturing a stale callback.
   const recomputePromptAndSendRef = useRef<() => void>(() => {});
@@ -748,7 +764,9 @@ export function LingbotWorldController({ className }: { className?: string }) {
   // `reset`) are correlated replies delivered to the calling connection —
   // they resolve the awaited command instead of arriving here. The
   // handlers below cover what the model still `self.send`s to every
-  // connection: shared state, per-chunk progress, and error reports.
+  // connection: shared state and per-chunk progress. Refusals are read off
+  // each call by `send()`, never from the `command_error` broadcast, which
+  // also reaches clients that did not send the command.
   useLingbotWorld2Message((raw) => {
     // The published schema doesn't declare `workers_ready`, so widen the
     // union locally; every other branch narrows to its typed shape.
@@ -804,11 +822,6 @@ export function LingbotWorldController({ className }: { className?: string }) {
       case "generation_complete":
         setIsGenerating(false);
         setIsPaused(false);
-        break;
-      case "command_error":
-        setErrorToast(
-          `${msg.command || "?"}: ${msg.reason || "unknown error"}`,
-        );
         break;
     }
   });
@@ -888,7 +901,11 @@ export function LingbotWorldController({ className }: { className?: string }) {
   // Sync initial rotation speed to backend on connect
   useEffect(() => {
     if (isReady)
-      void lw2.setRotationSpeedDeg({ rotation_speed_deg: rotationSpeed });
+      void send(
+        "set_rotation_speed_deg",
+        () => lw2.setRotationSpeedDeg({ rotation_speed_deg: rotationSpeed }),
+        { expectsReply: false },
+      );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReady]);
 
@@ -896,8 +913,16 @@ export function LingbotWorldController({ className }: { className?: string }) {
   // so a fresh session reflects the UI state rather than only the config default.
   useEffect(() => {
     if (!isReady) return;
-    void lw2.setAttnWindow({ attn_window: attnWindow });
-    void lw2.setKvCacheReset({ mode: kvCacheResetMode });
+    void send(
+      "set_attn_window",
+      () => lw2.setAttnWindow({ attn_window: attnWindow }),
+      { expectsReply: false },
+    );
+    void send(
+      "set_kv_cache_reset",
+      () => lw2.setKvCacheReset({ mode: kvCacheResetMode }),
+      { expectsReply: false },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReady]);
 
@@ -939,7 +964,11 @@ export function LingbotWorldController({ className }: { className?: string }) {
       arrowLooking;
     if (!active) {
       if (poseSentActiveRef.current) {
-        void lw2.setCameraPose({ camera_pose: [] });
+        void send(
+          "set_camera_pose",
+          () => lw2.setCameraPose({ camera_pose: [] }),
+          { expectsReply: false },
+        );
         poseSentActiveRef.current = false;
       }
       pendingDYawRef.current = 0;
@@ -1002,9 +1031,11 @@ export function LingbotWorldController({ className }: { className?: string }) {
         : uniformCrouchTy;
       camera_pose.push(rx, ry, rz, tx, jumpTy + crouchTy, tz);
     }
-    void lw2.setCameraPose({ camera_pose });
+    void send("set_camera_pose", () => lw2.setCameraPose({ camera_pose }), {
+      expectsReply: false,
+    });
     poseSentActiveRef.current = true;
-  }, [sendCommand]);
+  }, [send]);
   useEffect(() => {
     sendCameraPoseChunkRef.current = sendCameraPoseChunk;
   }, [sendCameraPoseChunk]);
@@ -1298,9 +1329,13 @@ export function LingbotWorldController({ className }: { className?: string }) {
       if (lastSentMoveLRef.current === next) return;
       lastSentMoveLRef.current = next;
       if (isReadyRef.current)
-        void lw2.setMoveLongitudinal({ move_longitudinal: next });
+        void send(
+          "set_move_longitudinal",
+          () => lw2.setMoveLongitudinal({ move_longitudinal: next }),
+          { expectsReply: false },
+        );
     },
-    [sendCommand],
+    [send],
   );
 
   const pushMoveLat = useCallback(
@@ -1308,9 +1343,14 @@ export function LingbotWorldController({ className }: { className?: string }) {
       setMoveLat(next);
       if (lastSentMoveLatRef.current === next) return;
       lastSentMoveLatRef.current = next;
-      if (isReadyRef.current) void lw2.setMoveLateral({ move_lateral: next });
+      if (isReadyRef.current)
+        void send(
+          "set_move_lateral",
+          () => lw2.setMoveLateral({ move_lateral: next }),
+          { expectsReply: false },
+        );
     },
-    [sendCommand],
+    [send],
   );
 
   const pushLookH = useCallback(
@@ -1685,9 +1725,12 @@ export function LingbotWorldController({ className }: { className?: string }) {
     try {
       const ref = await uploadFile(pendingImage.file);
       // Resolves with the correlated `image_accepted` reply carrying the
-      // decoded dimensions; `undefined` means the send failed (the
-      // model's `command_error` broadcast carries the reason).
-      const accepted = await lw2.setImage({ image: ref });
+      // decoded dimensions. A refusal (`invalid_image`, …) resolves
+      // `undefined`, and `send()` toasts the reason.
+      const outcome = await send("set_image", () =>
+        lw2.setImage({ image: ref }),
+      );
+      const accepted = outcome.ok ? outcome.reply : undefined;
       if (!accepted) return;
       setSentImagePreview(pendingImage.previewUrl);
       setHasImage(true);
@@ -1745,7 +1788,8 @@ export function LingbotWorldController({ className }: { className?: string }) {
         // `generation_reset` reply once the model's handler has run — no
         // arbitrary sleep needed before sending new data.
         if (isGenerating || isPaused) {
-          await lw2.reset();
+          const reset = await send("reset", () => lw2.reset());
+          if (!reset.ok) return;
           setIsGenerating(false);
           setIsPaused(false);
           setHasPrompt(false);
@@ -1759,21 +1803,19 @@ export function LingbotWorldController({ className }: { className?: string }) {
 
         setLoadingExampleId(opts.id);
 
-        // A reply-declaring command resolving `undefined` either failed or
-        // completed with a bodyless acknowledgement. `lastError` is a
-        // persistent record (success never clears it), so only an error
-        // that appeared SINCE the pre-call snapshot counts as this call's
-        // failure. Report which one happened — nothing more; the cause is
-        // for whoever reads it to determine.
+        // `set_image` declares a reply, so `run()` treats an `undefined`
+        // resolve as a refusal: with the model's code and reason when the
+        // call failed, with a generic reason otherwise. Throwing hands the
+        // reason to the catch below, which toasts it and skips the rest.
         const sendImage = async (ref: FileRef) => {
-          const errorBefore = lastErrorRef.current;
-          const accepted = await lw2.setImage({ image: ref });
-          if (accepted) return accepted;
-          const errorNow = lastErrorRef.current;
+          const outcome = await run("set_image", () =>
+            lw2.setImage({ image: ref }),
+          );
+          if (outcome.ok && outcome.reply) return outcome.reply;
           throw new Error(
-            errorNow && errorNow !== errorBefore
-              ? `set_image failed: [${errorNow.code}] ${errorNow.message}`
-              : "set_image completed but returned no reply payload",
+            outcome.ok
+              ? "set_image completed but returned no reply payload"
+              : `${outcome.refusal.command}: ${outcome.refusal.reason}`,
           );
         };
 
@@ -1810,15 +1852,21 @@ export function LingbotWorldController({ className }: { className?: string }) {
           setActiveExampleId(opts.id);
           const p = composePrompt(opts.scene, false, []).trim();
           lastSentPromptRef.current = p;
-          const promptAck = await lw2.setPrompt({ prompt: p });
-          if (promptAck) setHasPrompt(true);
+          const prompted = await send("set_prompt", () =>
+            lw2.setPrompt({ prompt: p }),
+          );
+          if (!prompted.ok) return;
+          setHasPrompt(true);
 
           // Auto-start. The image/prompt acks above already guarantee
           // their handlers ran, so no settle delay is needed; `start`
-          // declares no reply — the await is the completion barrier, and
+          // declares no reply — the await is the completion barrier, a
+          // refusal (`no_prompt`, `no_image`) comes back on the call, and
           // the `generation_started` broadcast confirms it took.
-          await lw2.start();
-          setIsGenerating(true);
+          const started = await send("start", () => lw2.start(), {
+            expectsReply: false,
+          });
+          if (started.ok) setIsGenerating(true);
         } catch (err) {
           console.error(err);
           setErrorToast(err instanceof Error ? err.message : opts.errorLabel);
@@ -1833,7 +1881,8 @@ export function LingbotWorldController({ className }: { className?: string }) {
       isGenerating,
       isPaused,
       uploadFile,
-      sendCommand,
+      run,
+      send,
       pushMoveL,
       pushMoveLat,
       pushLookH,
@@ -1880,27 +1929,27 @@ export function LingbotWorldController({ className }: { className?: string }) {
   // Lifecycle buttons set state from the command's correlated reply
   // rather than optimistically: `pause`/`resume`/`reset` resolve with
   // `generation_paused`/`generation_resumed`/`generation_reset` once the
-  // handler has run (or `undefined` on failure, with the reason arriving
-  // as a `command_error` broadcast → toast). `start` declares no reply;
-  // its `generation_started` broadcast flips the state.
+  // handler has run (or `undefined` when refused; `send()` toasts the
+  // model's reason, e.g. `not_paused`). `start` declares no reply; its
+  // `generation_started` broadcast flips the state.
   const sendLifecycle = (cmd: "start" | "pause" | "resume" | "reset") => {
     switch (cmd) {
       case "start":
-        void lw2.start();
+        void send("start", () => lw2.start(), { expectsReply: false });
         break;
       case "pause":
-        void lw2.pause().then((reply) => {
-          if (reply) setIsPaused(true);
+        void send("pause", () => lw2.pause()).then((outcome) => {
+          if (outcome.ok) setIsPaused(true);
         });
         break;
       case "resume":
-        void lw2.resume().then((reply) => {
-          if (reply) setIsPaused(false);
+        void send("resume", () => lw2.resume()).then((outcome) => {
+          if (outcome.ok) setIsPaused(false);
         });
         break;
       case "reset":
-        void lw2.reset().then((reply) => {
-          if (reply) handleGenerationReset();
+        void send("reset", () => lw2.reset()).then((outcome) => {
+          if (outcome.ok) handleGenerationReset();
         });
         break;
     }
@@ -1908,34 +1957,52 @@ export function LingbotWorldController({ className }: { className?: string }) {
 
   const pushRotationSpeed = (v: number) => {
     setRotationSpeed(v);
-    if (isReady) void lw2.setRotationSpeedDeg({ rotation_speed_deg: v });
+    if (isReady)
+      void send(
+        "set_rotation_speed_deg",
+        () => lw2.setRotationSpeedDeg({ rotation_speed_deg: v }),
+        { expectsReply: false },
+      );
   };
 
   const pushSeed = (v: number) => {
     setSeed(v);
-    if (isReady) void lw2.setSeed({ seed: v });
+    if (isReady)
+      void send("set_seed", () => lw2.setSeed({ seed: v }), {
+        expectsReply: false,
+      });
   };
 
   // DiT attention-window selector (auto / small / large).
   const pushAttnWindow = (w: AttnWindow) => {
     if (attnWindow === w) return;
     setAttnWindow(w);
-    if (isReady) void lw2.setAttnWindow({ attn_window: w });
+    if (isReady)
+      void send(
+        "set_attn_window",
+        () => lw2.setAttnWindow({ attn_window: w }),
+        { expectsReply: false },
+      );
   };
 
   // KV-cache / RoPE reset mode selector (off / auto / manual).
   const pushKvCacheResetMode = (mode: KvResetMode) => {
     if (kvCacheResetMode === mode) return;
     setKvCacheResetMode(mode);
-    if (isReady) void lw2.setKvCacheReset({ mode });
+    if (isReady)
+      void send("set_kv_cache_reset", () => lw2.setKvCacheReset({ mode }), {
+        expectsReply: false,
+      });
   };
 
   // One-shot forced KV-cache reset. The backend honors this in "auto" and
-  // "manual" modes but rejects it with command_error when the mode is "off",
-  // so the button is disabled in the UI when the mode is "off".
+  // "manual" modes but refuses it with `kv_cache_reset_off` when the mode is
+  // "off", so the button is disabled in the UI when the mode is "off".
   const triggerKvCacheReset = () => {
     if (isReady && kvCacheResetMode !== "off") {
-      void lw2.triggerKvCacheReset();
+      void send("trigger_kv_cache_reset", () => lw2.triggerKvCacheReset(), {
+        expectsReply: false,
+      });
     }
   };
 
