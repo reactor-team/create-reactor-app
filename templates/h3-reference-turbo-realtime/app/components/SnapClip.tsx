@@ -17,15 +17,14 @@ import {
 // depend on the typed model package at all, only @reactor-team/js-sdk.
 //
 // Recording is a base-SDK feature: it works the same way for every
-// model with recording enabled, and the typed model packages
-// (@reactor-models/helios, @reactor-models/lingbot, …) do not
-// re-export the recording surface. So this is the one place in the
-// example apps where importing directly from @reactor-team/js-sdk is
-// idiomatic, not a smell. Drop the file in unchanged when you scaffold
-// a new model example.
+// model with recording enabled. The typed model packages re-export
+// `requestClip` and `downloadClipAsFile`, but not the clip UI
+// (`ClipPlayer`, `ClipDownloadButton`, `RecordingError`), so this panel
+// imports from @reactor-team/js-sdk directly and stays model-agnostic.
+// Drop the file in unchanged when you scaffold a new model example.
 //
 // `<ClipPlayer>` and `<ClipDownloadButton>` auto-inherit the JWT
-// resolver from `<FastH3Provider jwtToken={…} />` via React context, so
+// resolver from `<H3Provider jwtToken={…} />` via React context, so
 // no `getJwt` prop is needed here. The one case where you would still
 // pass it explicitly is when the clip UI renders through a portal
 // outside the provider subtree (e.g. a Sonner toast living in
