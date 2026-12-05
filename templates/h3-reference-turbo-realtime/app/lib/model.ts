@@ -38,6 +38,8 @@ export type H3Clip = {
   ready: boolean;
   has_reference_image?: boolean;
   reference_image_count?: number;
+  has_reference_audio?: boolean;
+  reference_audio_count?: number;
 };
 
 /** The aspects `set_canvas` accepts. */
