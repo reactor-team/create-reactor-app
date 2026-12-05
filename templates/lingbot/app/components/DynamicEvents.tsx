@@ -6,6 +6,7 @@ import {
   useLingbotState,
   type LingbotStateMessage,
 } from "@reactor-models/lingbot";
+import { useCommand } from "../lib/command";
 import { DYNAMIC_EVENTS } from "../lib/dynamic-events";
 
 // Live-phase panel — lets the user hot-swap the world by appending a
@@ -36,6 +37,7 @@ import { DYNAMIC_EVENTS } from "../lib/dynamic-events";
 // fresh.
 export function DynamicEvents() {
   const { status, setPrompt } = useLingbot();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<LingbotStateMessage | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const basePromptRef = useRef<string | null>(null);
@@ -85,14 +87,16 @@ export function DynamicEvents() {
     if (activeId === id) {
       // Toggle off — back to the pristine scene.
       setActiveId(null);
-      await setPrompt({ prompt: base });
+      await run("set_prompt", () => setPrompt({ prompt: base }));
       return;
     }
 
     const event = DYNAMIC_EVENTS.find((e) => e.id === id);
     if (!event) return;
     setActiveId(id);
-    await setPrompt({ prompt: `${base} ${event.text}` });
+    await run("set_prompt", () =>
+      setPrompt({ prompt: `${base} ${event.text}` }),
+    );
   }
 
   return (

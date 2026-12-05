@@ -7,6 +7,7 @@ import {
   useLingbotState,
   type LingbotStateMessage,
 } from "@reactor-models/lingbot";
+import { useCommand } from "../lib/command";
 import { SCENES, type Scene } from "../lib/scenes";
 
 // Setup-phase panel. Lets the user pick a curated scene and kicks
@@ -31,6 +32,7 @@ import { SCENES, type Scene } from "../lib/scenes";
 // the decode behind us before (3) is even sent.
 export function ScenePicker() {
   const { status, uploadFile, setImage, setPrompt, start } = useLingbot();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<LingbotStateMessage | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -54,13 +56,16 @@ export function ScenePicker() {
       const ref = await uploadFile(blob, { name: `${scene.id}.jpg` });
 
       // Resolves with `image_accepted` once the model has decoded the
-      // reference image, or `undefined` if the send failed — in which
-      // case the model never took the image and there is no scene to
-      // start. <CommandError> surfaces the reason.
-      const accepted = await setImage({ image: ref });
-      if (!accepted) return;
-      await setPrompt({ prompt: scene.prompt });
-      await start();
+      // reference image. A refusal (`invalid_image`, say) means the model
+      // never took the image and there is no scene to start, so stop at
+      // the first refusal. <CommandError> shows the reason.
+      const image = await run("set_image", () => setImage({ image: ref }));
+      if (!image.ok) return;
+      const prompt = await run("set_prompt", () =>
+        setPrompt({ prompt: scene.prompt }),
+      );
+      if (!prompt.ok) return;
+      await run("start", start, { expectsReply: false });
     } finally {
       setBusy(null);
     }
