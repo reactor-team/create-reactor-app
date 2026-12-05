@@ -8,6 +8,7 @@ import {
   sendStart,
   type StateMessage,
 } from "../lib/visko";
+import { useCommand } from "../lib/command";
 // Setup-phase panel. Lets the user write their own prompt and kicks off
 // generation with `set_prompt` → `start`. Curated T2V presets were removed
 // per launch direction — the example leads image-anchored; free-form text
@@ -22,6 +23,7 @@ import {
 // <NowPlaying> + <EvolveScene> (live steering) from there.
 export function PromptComposer() {
   const s = useViskoOrbisStable();
+  const { run } = useCommand();
   const status = s.status;
   const [text, setText] = useState("");
   const [snapshot, setSnapshot] = useState<StateMessage | null>(null);
@@ -42,8 +44,13 @@ export function PromptComposer() {
 
   async function send(prompt: string) {
     if (!ready || !prompt.trim()) return;
-    await sendSetPrompt(s, prompt.trim());
-    await sendStart(s);
+    // Stop at the first refusal: `start` without an accepted prompt is
+    // refused too. `run()` hands the reason to StatusBadge.
+    const prompted = await run("set_prompt", () =>
+      sendSetPrompt(s, prompt.trim()),
+    );
+    if (!prompted.ok) return;
+    await run("start", () => sendStart(s), { expectsReply: false });
   }
 
   return (

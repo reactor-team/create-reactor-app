@@ -4,12 +4,11 @@ import { useEffect, useState } from "react";
 import {
   useViskoOrbisStable,
   useViskoState,
-  useCommandError,
   useChunkComplete,
   type StateMessage,
-  type CommandErrorMessage,
   type ChunkCompleteMessage,
 } from "../lib/visko";
+import { useCommand, useSessionError } from "../lib/command";
 
 // Connection lifecycle + the model's command errors, one panel.
 //
@@ -27,8 +26,11 @@ import {
 //     First picture ~2 chunks / ~4 s. Brief, so "you may briefly see this".
 //   - capacity — a 429 means the pod is BUSY, not gone. We auto-retry
 //     with backoff and say so; never surface 429 as a bare disconnect.
-//   - command_error — the model rejected a command (bad precondition /
-//     bad input). Without this, failures are silent clicks.
+//   - refusal — the model refused a command (bad precondition / bad
+//     input). Every command goes through `run()` (lib/command.tsx), which
+//     reads the refusal off the refused call; this panel shows the latest
+//     one. Without it, failures are silent clicks. The next command that
+//     succeeds clears it.
 const TONE: Record<string, { dot: string; label: string }> = {
   disconnected: { dot: "bg-zinc-500", label: "Disconnected" },
   connecting: { dot: "bg-amber-400 animate-pulse", label: "Placing session…" },
@@ -55,40 +57,32 @@ function isCapacityError(err: unknown): boolean {
 }
 
 export function StatusBadge() {
-  const { status, lastError, connect, disconnect } = useViskoOrbisStable();
+  const { status, connect, disconnect } = useViskoOrbisStable();
+  // Connection failures only. The store's `lastError` also holds command
+  // refusals, which are not a connection problem.
+  const sessionError = useSessionError();
+  const { refusal: commandError, dismiss: dismissCommandError } = useCommand();
   const [priming, setPriming] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [retryIn, setRetryIn] = useState<number | null>(null);
-  const [commandError, setCommandError] = useState<{
-    command: string;
-    reason: string;
-  } | null>(null);
 
   useViskoState((msg: StateMessage) => {
     if (msg.started) setPriming(true);
-    // Any state update implies the user has moved on — clear the error chip.
-    setCommandError(null);
   });
   useChunkComplete((m: ChunkCompleteMessage) => {
     // SR warmup ends with the first nonzero-frame chunk.
     if ((m.frames_emitted ?? 0) > 0) setPriming(false);
   });
-  useCommandError((msg: CommandErrorMessage) => {
-    setCommandError({
-      command: msg.command,
-      reason: msg.reason,
-    });
-  });
-
-  const capacity = status === "disconnected" && isCapacityError(lastError);
+  const capacity = status === "disconnected" && isCapacityError(sessionError);
 
   useEffect(() => {
     if (status !== "ready") {
+      dismissCommandError();
       setPriming(false);
       setRetryCount(0);
       setRetryIn(null);
     }
-  }, [status]);
+  }, [status, dismissCommandError]);
 
   // Auto-retry through 429 capacity with backoff, with a live countdown
   // so the wait reads as "working", not "stuck". Stops when capacity
