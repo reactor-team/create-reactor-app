@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useX2 } from "@reactor-models/x2";
+import { useCommand } from "@/app/lib/command";
 
 // Model docs: the pointer is sampled once per generated block, so ~30 Hz is
 // plenty. Sends are throttled with a trailing timer so the last position of a
@@ -24,6 +25,9 @@ export function PointerOverlay({
   enabled: boolean;
 }) {
   const { setPointer, status } = useX2();
+  // Every send goes through `run()`, so a refused pointer update shows the
+  // model's reason in <CommandError /> instead of vanishing.
+  const { run } = useCommand();
   const ref = useRef<HTMLDivElement>(null);
   const [dot, setDot] = useState<{ left: number; top: number } | null>(null);
 
@@ -47,9 +51,9 @@ export function PointerOverlay({
     if (draggingRef.current) {
       draggingRef.current = false;
       setDot(null);
-      setPointer({ active: false }).catch(() => {});
+      void run("set_pointer", () => setPointer({ active: false }));
     }
-  }, [active, setPointer]);
+  }, [active, run, setPointer]);
 
   // Map a pointer event to output-frame coordinates (0,0 = top left, clamped
   // to 0..1) plus the dot's position within the pane, accounting for the
@@ -93,7 +97,7 @@ export function PointerOverlay({
   }
 
   function send(x: number, y: number, isActive: boolean) {
-    setPointer({ x, y, active: isActive }).catch(() => {});
+    void run("set_pointer", () => setPointer({ x, y, active: isActive }));
   }
 
   function sendThrottled(x: number, y: number) {

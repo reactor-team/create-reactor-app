@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useX2 } from "@reactor-models/x2";
+import { useCommand } from "@/app/lib/command";
 import { PROMPT_EXAMPLES } from "@/app/lib/examples";
 import { Button, Panel, cn, EYEBROW, FOCUS_RING } from "./ui";
 
@@ -10,14 +11,17 @@ import { Button, Panel, cn, EYEBROW, FOCUS_RING } from "./ui";
 // set and source frames are arriving. Mid-stream re-prompts apply from the
 // next generated block. The parent keys this component on the reset nonce,
 // so a model reset (generation_stopped) remounts it and clears the draft.
+// `set_prompt` goes through `run()`: a refusal comes back on the call and
+// <CommandError /> shows the model's reason.
 export function Prompt({ activePrompt }: { activePrompt: string | null }) {
   const { setPrompt, status } = useX2();
+  const { run } = useCommand();
   const [text, setText] = useState("");
 
   const ready = status === "ready";
   const apply = (prompt: string) => {
     if (!ready) return;
-    void setPrompt({ prompt });
+    void run("set_prompt", () => setPrompt({ prompt }));
   };
   const applyPreset = (prompt: string) => {
     setText(prompt);
