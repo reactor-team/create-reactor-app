@@ -82,8 +82,8 @@ accepts it, acks it, and applies it to the _next_ take.
 Two fields on the `state_update` snapshot carry this, and both are
 authoritative:
 
-- **`valid_commands`** lists what the session would accept right now; anything
-  absent comes back as `command_error`. `validCommands()` (`app/lib/machine.ts`)
+- **`valid_commands`** lists what the session would accept right now; the
+  model refuses anything absent. `validCommands()` (`app/lib/machine.ts`)
   passes it through, adding only the one thing the snapshot cannot know:
   whether there is a session at all. The app derives no validity rules of its
   own.
@@ -152,7 +152,7 @@ The typed client comes from `@reactor-models/ltx2`, generated from the
 model's schema. `<Ltx2Provider jwtToken={fetchToken}>` bakes in the model
 name and tracks; `useLtx2()` exposes status plus typed commands
 (`setScript`, `setWpm`, `start`, …); and per-message hooks
-(`useLtx2StateUpdate`, `useLtx2CommandError`, …) replace a
+(`useLtx2StateUpdate`, `useLtx2GenerationFailed`, …) replace a
 hand-rolled message switch.
 
 > **Time to first frame.** The model is windowed, not frame-causal: nothing
@@ -172,6 +172,7 @@ hand-rolled message switch.
 | -------------------------------- | ----------------------------------------------------------------------------------------- |
 | `app/Ltx2App.tsx`                | Provider shell, all message handling, the action layer, TTFF anchoring                    |
 | `app/lib/machine.ts`             | The `valid_commands` gate, the queued-field lookup, the status line. **Read this first.** |
+| `app/lib/command.tsx`            | `run()`: sends a command and reads its refusal off that call (with `refusal.ts`)          |
 | `app/lib/state.ts`               | `state_update` → `Ltx2UiState` reducer                                                    |
 | `app/lib/types.ts`               | The reduced UI state, take fields, and the model's limits                                 |
 | `app/lib/presets.ts`             | The public demo's cast, cut to three: script, voice prompt, pace, pinned seed             |
