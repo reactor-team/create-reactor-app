@@ -10,6 +10,7 @@ import { PromptComposer } from "./components/PromptComposer";
 import { ImageStarter } from "./components/ImageStarter";
 import { SnapClip } from "./components/SnapClip";
 import { Video } from "./components/Video";
+import { CommandProvider } from "./lib/command";
 
 // JWT resolver passed to <HeliosProvider jwtToken>.
 //
@@ -81,40 +82,42 @@ async function fetchToken(): Promise<string> {
 export function HeliosApp() {
   return (
     <HeliosProvider jwtToken={fetchToken}>
-      <div className="flex min-h-screen flex-col">
-        <Header />
-        <main className="flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:gap-6 lg:p-6">
-          {/*
-           * The sidebar has two phases driven by `snapshot.started`:
-           *
-           *   - Setup  (waiting):   <PromptComposer /> + <ImageStarter />
-           *   - Live   (generating): <NowPlaying />     + <EvolveScene />
-           *
-           * Each component subscribes to the snapshot via
-           * `useHeliosState` and returns null when it's not its phase.
-           * On disconnect, each component also clears its snapshot via
-           * a small useEffect — keeps the UI from showing stale data
-           * from the previous session after a reconnect.
-           *
-           * <SnapClip /> is model-agnostic — it only needs the base SDK
-           * to capture the last N seconds of the live stream — so it
-           * sits at the bottom of the sidebar and is visible whenever
-           * the connection is `"ready"`.
-           */}
-          <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
-            <StatusBadge />
-            <CommandError />
-            <NowPlaying />
-            <EvolveScene />
-            <PromptComposer />
-            <ImageStarter />
-            <SnapClip />
-          </aside>
-          <section className="flex-1">
-            <Video />
-          </section>
-        </main>
-      </div>
+      <CommandProvider>
+        <div className="flex min-h-screen flex-col">
+          <Header />
+          <main className="flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:gap-6 lg:p-6">
+            {/*
+             * The sidebar has two phases driven by `snapshot.started`:
+             *
+             *   - Setup  (waiting):   <PromptComposer /> + <ImageStarter />
+             *   - Live   (generating): <NowPlaying />     + <EvolveScene />
+             *
+             * Each component subscribes to the snapshot via
+             * `useHeliosState` and returns null when it's not its phase.
+             * On disconnect, each component also clears its snapshot via
+             * a small useEffect — keeps the UI from showing stale data
+             * from the previous session after a reconnect.
+             *
+             * <SnapClip /> is model-agnostic — it only needs the base SDK
+             * to capture the last N seconds of the live stream — so it
+             * sits at the bottom of the sidebar and is visible whenever
+             * the connection is `"ready"`.
+             */}
+            <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
+              <StatusBadge />
+              <CommandError />
+              <NowPlaying />
+              <EvolveScene />
+              <PromptComposer />
+              <ImageStarter />
+              <SnapClip />
+            </aside>
+            <section className="flex-1">
+              <Video />
+            </section>
+          </main>
+        </div>
+      </CommandProvider>
     </HeliosProvider>
   );
 }
