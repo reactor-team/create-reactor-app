@@ -7,12 +7,13 @@ export interface NoticeValue {
   text: string;
 }
 
-// Dismissible banner for command rejections and one-shot confirmations.
+// Dismissible banner for command refusals and one-shot confirmations.
 //
-// Every `command_error` lands here. Never swallow one: this model refuses all
-// six `set_*` commands mid-run, so a rejection usually means the client's view
-// of the session has drifted from the model's, and hiding it turns a visible
-// bug into a mysterious one.
+// Every refusal of a command this tab sent lands here, read off the refused
+// call (see `run()` in app/lib/command.tsx). Never swallow one: the model
+// refuses any command missing from `valid_commands`, so a refusal usually
+// means the client's view of the session has drifted from the model's, and
+// hiding it turns a visible bug into a mysterious one.
 export function Notice({
   value,
   onDismiss,

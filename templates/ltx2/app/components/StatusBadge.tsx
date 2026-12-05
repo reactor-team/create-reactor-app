@@ -2,6 +2,7 @@
 
 import { useLtx2 } from "@reactor-models/ltx2";
 import type { ReactorStatus } from "@reactor-team/js-sdk";
+import { useSessionError } from "@/app/lib/command";
 import { Button, Panel, cn } from "./ui";
 
 // The connection badge every Reactor example carries at the top of its
@@ -17,7 +18,8 @@ import { Button, Panel, cn } from "./ui";
 // A deployment may serve only one session at a time, so a second visitor gets
 // a refused connect. The error is shown verbatim rather than pattern-matched
 // into a friendlier guess — when you are learning the SDK, the real message is
-// the useful one.
+// the useful one. Command refusals are not shown here: they are not a
+// connection problem, and the notice above the stage already carries them.
 const TONE: Record<ReactorStatus, { dot: string; label: string }> = {
   disconnected: { dot: "bg-zinc-600", label: "Disconnected" },
   connecting: { dot: "bg-brand/60 animate-pulse", label: "Connecting…" },
@@ -26,7 +28,8 @@ const TONE: Record<ReactorStatus, { dot: string; label: string }> = {
 };
 
 export function StatusBadge({ status }: { status: ReactorStatus }) {
-  const { lastError, connect, disconnect } = useLtx2();
+  const { connect, disconnect } = useLtx2();
+  const lastError = useSessionError();
 
   const tone = TONE[status] ?? TONE.disconnected;
   const idle = status === "disconnected";

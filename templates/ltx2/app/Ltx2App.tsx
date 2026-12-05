@@ -28,11 +28,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Ltx2Provider,
   useLtx2,
-  useLtx2CommandError,
   useLtx2GenerationFailed,
   useLtx2GenerationStarted,
   useLtx2StateUpdate,
 } from "@reactor-models/ltx2";
+import { CommandProvider, useCommand } from "@/app/lib/command";
 import { REACTOR_API_URL } from "@/app/lib/config";
 import { reduce } from "@/app/lib/state";
 import type { TransportCommand } from "@/app/lib/machine";
@@ -122,7 +122,9 @@ export function Ltx2App() {
       // fails; pressing Connect again opens a fresh window.
       connectOptions={{ autoConnect: false, maxAttempts: 30 }}
     >
-      <Workspace />
+      <CommandProvider>
+        <Workspace />
+      </CommandProvider>
     </Ltx2Provider>
   );
 }
@@ -130,7 +132,6 @@ export function Ltx2App() {
 function Workspace() {
   const {
     status,
-    lastError,
     uploadFile,
     setAvatarImage: sendAvatarImage,
     setScript,
@@ -168,23 +169,29 @@ function Workspace() {
   const uiRef = useRef(ui);
   uiRef.current = ui;
 
-  // A ref mirror of `lastError`, readable mid-await. The store field captured
-  // in an async closure is a render-time snapshot; the ref follows re-renders,
-  // so comparing it against a value taken before a call sees errors that
-  // arrived during that call. See setAvatarImage.
-  const lastErrorRef = useRef(lastError);
-  lastErrorRef.current = lastError;
-
-  // Command rejections are always surfaced. The model is the authority on what
+  // Command refusals are always surfaced. The model is the authority on what
   // is valid — machine.ts passes `valid_commands` straight through rather than
-  // reproducing the rules — so a refusal landing here means the snapshot the UI
-  // acted on was already stale by the time the command arrived. Rare, and worth
-  // seeing rather than swallowing: it is the difference between "the model said
-  // no" and "the button did nothing".
+  // reproducing the rules — so a refusal means the snapshot the UI acted on
+  // was already stale by the time the command arrived. Rare, and worth seeing
+  // rather than swallowing: it is the difference between "the model said no"
+  // and "the button did nothing".
+  //
+  // A refusal fails the call that sent it, and only that call: every command
+  // below goes through `run()` (lib/command.tsx), which reads the refusal off
+  // the call and holds the latest one here. The model also broadcasts
+  // `command_error` to every client in the session; reading that would show
+  // this tab another tab's refusals. `generation_failed` is different: a take
+  // that fails mid-run has no call waiting for it, so it arrives as a
+  // broadcast.
   // docs:start command-error-notices
-  useLtx2CommandError((msg) =>
-    setNotice({ kind: "error", text: `${msg.command} refused: ${msg.reason}` }),
-  );
+  const { run, refusal } = useCommand();
+  useEffect(() => {
+    if (refusal)
+      setNotice({
+        kind: "error",
+        text: `${refusal.command} refused: ${refusal.reason}`,
+      });
+  }, [refusal]);
   useLtx2GenerationFailed((msg) =>
     setNotice({ kind: "error", text: `Generation failed: ${msg.reason}` }),
   );
@@ -290,8 +297,9 @@ function Workspace() {
    * The methods resolve with whatever their command declares as its reply, so
    * the record's value type is what they have in common rather than `void`:
    * `pause`, `resume` and `reset` answer with a message, `start` and `stop`
-   * with nothing. Only `reset`'s reply is read — it is the signal that the
-   * model has actually cleared, and it arrives here rather than at a listener.
+   * with nothing, which is what `expectsReply` tells `run()`. Only `reset`'s
+   * reply is read — it is the signal that the model has actually cleared, and
+   * it arrives here rather than at a listener.
    */
   const runTransport = useCallback(
     async (command: TransportCommand) => {
@@ -303,10 +311,21 @@ function Workspace() {
         reset,
       };
       if (command === "start") markStartSent();
-      const reply = await transport[command]();
-      if (command === "reset" && reply) handleGenerationReset();
+      const outcome = await run(command, transport[command], {
+        expectsReply: command !== "start" && command !== "stop",
+      });
+      if (command === "reset" && outcome.ok) handleGenerationReset();
     },
-    [start, pause, resume, stop, reset, markStartSent, handleGenerationReset],
+    [
+      start,
+      pause,
+      resume,
+      stop,
+      reset,
+      run,
+      markStartSent,
+      handleGenerationReset,
+    ],
   );
 
   /**
@@ -322,11 +341,9 @@ function Workspace() {
    * otherwise defeat, generating the take with the previous face.
    *
    * `undefined` means no reply came back, which is either a refusal or a send
-   * that failed (the SDK times the round trip out rather than hanging). Both
-   * land on `lastError`, which is a persistent record — success never clears
-   * it — so only an error that appeared since the pre-call snapshot belongs to
-   * this call. A refusal has already surfaced through the command_error
-   * handler; anything else gets its own notice.
+   * that failed (the SDK times the round trip out rather than hanging).
+   * `run()` reads either one off this call and the notice above shows it, so
+   * all that is left here is to report that the image did not take.
    *
    * Awaiting is only half of it — something has to hold `start` for the
    * duration. `imagePending` does that, and it is raised HERE rather than at
@@ -341,24 +358,15 @@ function Workspace() {
       setImagePending(true);
       try {
         const ref = await uploadFile(file, { name });
-        const errorBefore = lastErrorRef.current;
-        const accepted = await sendAvatarImage({ avatar_image: ref });
-        if (accepted) return true;
-        if (lastErrorRef.current === errorBefore) {
-          // No new error, no reply: the model refused, and the
-          // command_error handler has already said why.
-          return false;
-        }
-        setNotice({
-          kind: "error",
-          text: "The model did not confirm the avatar image — try again before starting.",
-        });
-        return false;
+        const outcome = await run("set_avatar_image", () =>
+          sendAvatarImage({ avatar_image: ref }),
+        );
+        return outcome.ok;
       } finally {
         setImagePending(false);
       }
     },
-    [uploadFile, sendAvatarImage],
+    [uploadFile, sendAvatarImage, run],
   );
 
   /**
@@ -390,13 +398,23 @@ function Workspace() {
           hasImage = true;
         }
 
-        await setScript({ script: preset.script });
-        await setPrompt({ prompt: preset.prompt });
-        await setWpm({ wpm: preset.wpm });
-        await setSeed({ seed: preset.seed });
-        // Presets derive their length from the script, so clear any duration
-        // pinned by a previous take.
-        await setDurationSeconds({ duration_seconds: 0 });
+        // Each step must take before the next: a refused condition stops the
+        // preset, and the notice says which one and why.
+        const steps: Array<[string, () => Promise<unknown>]> = [
+          ["set_script", () => setScript({ script: preset.script })],
+          ["set_prompt", () => setPrompt({ prompt: preset.prompt })],
+          ["set_wpm", () => setWpm({ wpm: preset.wpm })],
+          ["set_seed", () => setSeed({ seed: preset.seed })],
+          // Presets derive their length from the script, so clear any
+          // duration pinned by a previous take.
+          [
+            "set_duration_seconds",
+            () => setDurationSeconds({ duration_seconds: 0 }),
+          ],
+        ];
+        for (const [command, call] of steps) {
+          if (!(await run(command, call)).ok) return;
+        }
 
         if (!hasImage) {
           setNotice({
@@ -406,7 +424,7 @@ function Workspace() {
           return;
         }
         markStartSent();
-        await start();
+        await run("start", start, { expectsReply: false });
       } catch (error) {
         setNotice({
           kind: "error",
@@ -424,6 +442,7 @@ function Workspace() {
       setSeed,
       setDurationSeconds,
       start,
+      run,
       markStartSent,
     ],
   );
@@ -443,19 +462,21 @@ function Workspace() {
       // docs:start commit-field-switch
       switch (edit.field) {
         case "script":
-          return setScript({ script: edit.value });
+          return run("set_script", () => setScript({ script: edit.value }));
         case "prompt":
-          return setPrompt({ prompt: edit.value });
+          return run("set_prompt", () => setPrompt({ prompt: edit.value }));
         case "wpm":
-          return setWpm({ wpm: edit.value });
+          return run("set_wpm", () => setWpm({ wpm: edit.value }));
         case "duration_seconds":
-          return setDurationSeconds({ duration_seconds: edit.value });
+          return run("set_duration_seconds", () =>
+            setDurationSeconds({ duration_seconds: edit.value }),
+          );
         case "seed":
-          return setSeed({ seed: edit.value });
+          return run("set_seed", () => setSeed({ seed: edit.value }));
       }
       // docs:end commit-field-switch
     },
-    [setScript, setPrompt, setWpm, setDurationSeconds, setSeed],
+    [run, setScript, setPrompt, setWpm, setDurationSeconds, setSeed],
   );
 
   // Nothing on the preset rail is valid while a take runs — a preset ends in

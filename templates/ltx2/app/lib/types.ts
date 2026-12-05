@@ -32,7 +32,7 @@ export interface Ltx2UiState {
   generating: boolean;
   /**
    * Commands the session would accept right now, straight from the model.
-   * Authoritative: anything absent would come back as `command_error`. Ask
+   * Authoritative: the model refuses anything absent. Ask
    * `validCommands()` in lib/machine.ts rather than reading this directly.
    */
   validCommands: string[];
