@@ -82,16 +82,22 @@ Clear every new local snapshot on disconnect. Gate live UI with connection statu
 | `setReferenceImage({ reference_image })` | `set_reference_image` | Decoded dimensions, or `undefined` on refusal     |
 | `reset()`                                | `reset`               | Bodyless completion; confirm state from snapshot  |
 
-Await commands whose results drive a following step. The frame sampler sends each window without waiting for the previous answer so input remains tied to the source clock; errors still appear through the SDK's `lastError`.
+Await commands whose results drive a following step. The frame sampler sends each window without waiting for the previous answer so input remains tied to the source clock; each send still goes through `run()`, so a refused window shows the model's reason.
 
 ```ts
+const { run } = useCommand(); // app/lib/command.tsx
 const reference = await uploadFile(file, { name: file.name });
-const accepted = await setReferenceImage({ reference_image: reference });
-if (!accepted) return;
-await setPrompt({ prompt: "replace the subject with the reference character" });
+const image = await run("set_reference_image", () =>
+  setReferenceImage({ reference_image: reference })
+);
+if (!image.ok) return; // <CommandError /> shows the model's reason
+const prompt = await run("set_prompt", () =>
+  setPrompt({ prompt: "replace the subject with the reference character" })
+);
+if (prompt.ok) showAccepted(prompt.reply?.prompt);
 ```
 
-Use the awaited command reply for acknowledgments. Subscriptions belong to model broadcasts. A failed command can resolve `undefined`; the workspace watches `lastError` and shows a visible banner. Do not treat a resolved bodyless command as proof that an optimistic selection was applied.
+Use the awaited command reply for acknowledgments. Subscriptions belong to model broadcasts. A refused command resolves `undefined` and never rejects; the model's code (`invalid_image`, `invalid_points`) and reason arrive on the SDK `error` event for that call, with `operation: "sendCommand"`. `run()` in `app/lib/command.tsx` collects that event for the span of the call and returns either the reply or the refusal, and `<CommandError />` shows the latest refusal. Read refusals off the call, never off `lastError`: the SDK mirrors refusals there next to connection failures, so the error history in the status panel reads `useSessionError()`, which skips command failures. Do not treat a resolved bodyless command as proof that an optimistic selection was applied.
 
 | Broadcast            | Handling                                                              |
 | -------------------- | --------------------------------------------------------------------- |
