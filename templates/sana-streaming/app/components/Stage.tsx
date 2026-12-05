@@ -40,10 +40,12 @@ export function Stage({
 
   const editedPane = (label: string) => (
     <>
+      {/* docs:start main-video-view */}
       <SanaStreamingMainVideoView
         videoObjectFit="contain"
         className="absolute inset-0 h-full w-full"
       />
+      {/* docs:end main-video-view */}
       {cleared && (
         <div
           data-testid="stage-cleared"

@@ -181,12 +181,14 @@ function Workspace() {
   // acted on was already stale by the time the command arrived. Rare, and worth
   // seeing rather than swallowing: it is the difference between "the model said
   // no" and "the button did nothing".
+  // docs:start command-error-notices
   useLtx2CommandError((msg) =>
     setNotice({ kind: "error", text: `${msg.command} refused: ${msg.reason}` }),
   );
   useLtx2GenerationFailed((msg) =>
     setNotice({ kind: "error", text: `Generation failed: ${msg.reason}` }),
   );
+  // docs:end command-error-notices
 
   // ── Time to first frame ─────────────────────────────────────────────────
   // t0 is the moment `start` goes on the wire; the clock stops at the first
@@ -438,6 +440,7 @@ function Workspace() {
    */
   const commitField = useCallback(
     async (edit: TakeEdit) => {
+      // docs:start commit-field-switch
       switch (edit.field) {
         case "script":
           return setScript({ script: edit.value });
@@ -450,6 +453,7 @@ function Workspace() {
         case "seed":
           return setSeed({ seed: edit.value });
       }
+      // docs:end commit-field-switch
     },
     [setScript, setPrompt, setWpm, setDurationSeconds, setSeed],
   );

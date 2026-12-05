@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+// Check the docs region markers in the templates.
+//
+// The docs site copies code samples out of the templates instead of keeping
+// its own copy. It finds a sample by file and region name, between two marker
+// lines written in the file's own comment style:
+//
+//   // docs:start token-route
+//   ...
+//   // docs:end token-route
+//
+// In JSX children, where `//` is text, use `{/* docs:start name */}`. The docs
+// read a template at a released tag, so a broken region breaks a docs page
+// only after a release. This check fails when:
+//
+// - a marker is not a whole line in a comment style the docs read for that
+//   file type (`//` or `/* */` in .ts/.mjs, also `{/* */}` in .tsx/.jsx, `#`
+//   in .py);
+// - a region is opened and never closed, or closed without being opened;
+// - regions overlap instead of nesting (an end must close the innermost one);
+// - a region name repeats in one file;
+// - a marker has no name, or a name that is not lowercase-kebab-case;
+// - a file outside templates/ has a marker.
+//
+// A region name is part of the contract with the docs: rename one only
+// together with the docs page that reads it.
+//
+// Usage: node scripts/check-docs-regions.mjs [FILE ...]
+//        (default: every file git knows about)
+
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
+import { dirname, extname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const MARKER = /docs:(start|end)\b(.*)/;
+const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const LINE_HASH = ["#", ""];
+const LINE_SLASH = ["//", ""];
+const BLOCK_C = ["/*", "*/"];
+const BLOCK_JSX = ["{/*", "*/}"];
+const BLOCK_HTML = ["<!--", "-->"];
+
+// The comment styles the docs copier accepts per file type. A marker written
+// any other way would pass a loose check here and then fail in the docs.
+export const COMMENT_STYLES = {
+  ".py": [LINE_HASH],
+  ".sh": [LINE_HASH],
+  ".toml": [LINE_HASH],
+  ".yml": [LINE_HASH],
+  ".yaml": [LINE_HASH],
+  ".js": [LINE_SLASH, BLOCK_C],
+  ".mjs": [LINE_SLASH, BLOCK_C],
+  ".cjs": [LINE_SLASH, BLOCK_C],
+  ".ts": [LINE_SLASH, BLOCK_C],
+  ".mts": [LINE_SLASH, BLOCK_C],
+  ".jsx": [LINE_SLASH, BLOCK_C, BLOCK_JSX],
+  ".tsx": [LINE_SLASH, BLOCK_C, BLOCK_JSX],
+  ".html": [BLOCK_HTML],
+};
+
+const SELF = new Set([
+  "scripts/check-docs-regions.mjs",
+  "scripts/check-docs-regions.test.mjs",
+]);
+
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+function markerPatterns(path) {
+  const styles = COMMENT_STYLES[extname(path).toLowerCase()] ?? [];
+  return styles.map(
+    ([open, close]) =>
+      new RegExp(
+        `^\\s*${escape(open)}\\s*docs:(start|end)(?:\\s+(\\S+))?\\s*${escape(close)}\\s*$`
+      )
+  );
+}
+
+/** Every problem with the markers in one file's `text`, as `path:line: message`. */
+export function checkText(path, text) {
+  const errors = [];
+  const open = []; // [name, line]
+  const seen = new Map();
+  const patterns = markerPatterns(path);
+  let hasMarker = false;
+
+  text.split(/\r?\n/).forEach((line, index) => {
+    const number = index + 1;
+    const loose = MARKER.exec(line);
+    if (!loose) return;
+    hasMarker = true;
+    const where = `${path}:${number}`;
+
+    if (MARKER.test(loose[2])) {
+      errors.push(`${where}: more than one docs marker on a line`);
+      return;
+    }
+    const match = patterns.map((p) => p.exec(line)).find(Boolean);
+    if (!match) {
+      const styles = (COMMENT_STYLES[extname(path).toLowerCase()] ?? [])
+        .map(([o, c]) => `${o} docs:${loose[1]} <name>${c ? ` ${c}` : ""}`)
+        .join(" or ");
+      errors.push(
+        styles
+          ? `${where}: a marker must be a whole line, written ${styles}`
+          : `${where}: the docs cannot read regions in ${extname(path) || "this"} files`
+      );
+      return;
+    }
+    const [, kind, name] = match;
+    if (!name) {
+      errors.push(`${where}: docs:${kind} needs a region name`);
+      return;
+    }
+    if (!NAME.test(name)) {
+      errors.push(
+        `${where}: region name '${name}' must be one lowercase-kebab-case word (a-z, 0-9, '-')`
+      );
+      return;
+    }
+
+    if (kind === "start") {
+      if (seen.has(name)) {
+        errors.push(
+          `${where}: region '${name}' is already used in this file (line ${seen.get(name)})`
+        );
+        return;
+      }
+      seen.set(name, number);
+      open.push([name, number]);
+      return;
+    }
+    if (!open.some(([n]) => n === name)) {
+      errors.push(`${where}: docs:end ${name} has no matching docs:start`);
+      return;
+    }
+    const [innermost, started] = open[open.length - 1];
+    if (innermost !== name) {
+      errors.push(
+        `${where}: docs:end ${name} closes over '${innermost}' (opened on line ${started}); regions must nest`
+      );
+    }
+    // Close it either way, so one mistake reports once.
+    open.splice(
+      open.findIndex(([n]) => n === name),
+      1
+    );
+  });
+
+  for (const [name, started] of open) {
+    errors.push(
+      `${path}:${started}: docs:start ${name} has no matching docs:end`
+    );
+  }
+  if (hasMarker && !path.startsWith("templates/")) {
+    errors.push(
+      `${path}: docs regions belong in templates/, which the docs read`
+    );
+  }
+  return errors;
+}
+
+function trackedFiles() {
+  const out = execFileSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    { cwd: ROOT }
+  );
+  return [...new Set(out.toString().split("\0").filter(Boolean))].sort();
+}
+
+export function main(argv) {
+  const paths = argv.length
+    ? argv.map((p) => relative(ROOT, join(process.cwd(), p)))
+    : trackedFiles();
+  const errors = [];
+  let regions = 0;
+  for (const rel of paths) {
+    if (SELF.has(rel)) continue;
+    const file = join(ROOT, rel);
+    let text;
+    try {
+      if (!statSync(file).isFile()) continue;
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    if (text.includes("\0") || !text.includes("docs:")) continue;
+    errors.push(...checkText(rel, text));
+    regions += text.split("\n").filter((l) => /docs:start\b/.test(l)).length;
+  }
+  for (const error of errors) console.error(error);
+  if (errors.length) {
+    console.error(`docs regions: ${errors.length} problem(s)`);
+    return 1;
+  }
+  console.log(`docs regions: ${regions} region(s), all well formed`);
+  return 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}

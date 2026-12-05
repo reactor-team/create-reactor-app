@@ -22,6 +22,7 @@ export function Director() {
 
   if (status !== "ready" || !snapshot?.started) return null;
 
+  // docs:start director-fire
   const sessionChunk = snapshot.session_chunk ?? 0;
 
   async function fire() {
@@ -38,6 +39,7 @@ export function Director() {
     }
     setText("");
   }
+  // docs:end director-fire
 
   return (
     <Panel label="Direct live">

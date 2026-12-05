@@ -61,6 +61,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm test:templates
+      - run: pnpm test:scripts
+      - name: Docs regions in the templates (well formed, unique per file)
+        run: pnpm check:docs-regions
 
       - uses: actions/setup-python@v7
         with:

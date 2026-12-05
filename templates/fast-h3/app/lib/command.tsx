@@ -74,6 +74,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       // Two concurrent calls of the same command can swap reasons, because
       // the `error` event is not tied to a call. This app sends them one at
       // a time.
+      // docs:start run-command
       let failure: ReactorError | undefined;
       const onError = (error: ReactorError) => {
         if (belongsTo(command, error)) failure = error;
@@ -93,6 +94,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
         setRefusal(refused);
         return { ok: false, refusal: refused };
       }
+      // docs:end run-command
       setRefusal(null);
       return { ok: true, reply };
     },

@@ -38,6 +38,7 @@ export function Stage({
   hasTake: boolean;
   onFirstFrame: () => void;
 }) {
+  // docs:start stage-media-stream
   const { tracks } = useLtx2();
   const videoTrack = tracks["main_video"] ?? null;
   const audioTrack = tracks["main_audio"] ?? null;
@@ -65,6 +66,7 @@ export function Stage({
       setNeedsAudioUnlock(true);
     });
   }, [mediaStream]);
+  // docs:end stage-media-stream
 
   // Report every newly-composited frame; the app shell decides which one
   // counts (only frames after `generation_started` arms the measurement).

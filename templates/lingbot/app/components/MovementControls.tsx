@@ -95,6 +95,7 @@ export function MovementControls() {
   // We don't try to debounce — Lingbot only consults the value at
   // the next chunk boundary, so sending more frequent updates is
   // harmless. Local state is the source of truth for the UI.
+  // docs:start send-movement
   const sendMovement = useCallback(
     (m: Movement) => {
       if (!ready) return;
@@ -103,6 +104,7 @@ export function MovementControls() {
     },
     [ready, setMovement],
   );
+  // docs:end send-movement
   const sendLookH = useCallback(
     (l: LookH) => {
       if (!ready) return;
@@ -273,6 +275,7 @@ export function MovementControls() {
       <label className="mt-4 block text-[10px] uppercase tracking-wider text-zinc-500">
         Rotation speed · {snapshot.rotation_speed_deg.toFixed(1)}°/frame
       </label>
+      {/* docs:start rotation-slider */}
       <input
         type="range"
         min={0}
@@ -284,6 +287,7 @@ export function MovementControls() {
         }
         className="mt-2 w-full accent-[color:var(--reactor-color-light-gold)]"
       />
+      {/* docs:end rotation-slider */}
     </div>
   );
 }
