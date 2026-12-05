@@ -8,7 +8,7 @@ import { useH3ClipFailed, useH3StateUpdate } from "../lib/model";
 //
 // A refusal: the command never took effect. The model fails that command's
 // own call with a code and a reason — a full generation queue, an unknown
-// clip id, an empty prompt, a reference list outside 1–9. The SDK resolves
+// clip id, an empty prompt, more than nine references. The SDK resolves
 // the call `undefined` rather than throwing, so a try/catch will not see it;
 // `run()` (lib/command.tsx) reads it off the call and holds it here until the
 // next command succeeds.

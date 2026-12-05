@@ -105,10 +105,16 @@ come:
 
 ```ts
 await enqueue({ prompt, reference_image: ref }); // one
-await enqueue({ prompt, reference_images: refs }); // one to nine
+await enqueue({ prompt, reference_images: refs }); // up to nine
 ```
 
 Send exactly one of the two. The model refuses a request carrying both.
+
+The model also takes up to three reference audio clips the same way, as
+`reference_audio` or `reference_audios`: WAV, MP3, AAC/M4A, OGG/Opus, FLAC or
+WebM, 2–15 seconds each, named `Audio 1`, `Audio 2`, … in the prompt with
+their role stated. Audio must come with at least one reference image (or a
+`continue_from_clip_id`). This template uploads images only.
 
 This needs no conversion, but it is worth knowing why, because older code
 carries one. Until `@reactor-team/js-sdk` 3.0.2 the SDK only lifted uploads out
@@ -171,8 +177,8 @@ model's published schema and installed like any other dependency. Write no
 wire strings by hand: a hand-built command name or field drifts from the
 deployed model, which is the defect the typed packages exist to prevent.
 
-The package version tracks the model release, so `0.3.0` here describes the
-`0.3.0` release on the API. Upgrading it is how you pick up a schema change.
+The package version tracks the model release, so `0.7.2` here describes the
+`0.7.2` release on the API. Upgrading it is how you pick up a schema change.
 
 `app/lib/model.ts` maps its symbols to short names
 (`useH3ReferenceToVideoTurboRealtimeStateUpdate` → `useH3StateUpdate`) and adds
