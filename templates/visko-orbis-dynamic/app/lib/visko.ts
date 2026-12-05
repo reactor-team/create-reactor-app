@@ -5,7 +5,6 @@ import {
   useViskoOrbisDynamic,
   useViskoOrbisDynamicState,
   useViskoOrbisDynamicMessage,
-  useViskoOrbisDynamicCommandError,
   useViskoOrbisDynamicGenerationStarted,
   useViskoOrbisDynamicGenerationComplete,
   useViskoOrbisDynamicChunkComplete,
@@ -26,7 +25,6 @@ export { ViskoOrbisDynamicProvider };
 // components get a stable import surface and this file stays the one place
 // that knows the long typed names.
 export const useViskoState = useViskoOrbisDynamicState;
-export const useCommandError = useViskoOrbisDynamicCommandError;
 export const useGenerationStarted = useViskoOrbisDynamicGenerationStarted;
 export const useGenerationComplete = useViskoOrbisDynamicGenerationComplete;
 export const useChunkComplete = useViskoOrbisDynamicChunkComplete;
@@ -43,9 +41,9 @@ export { useViskoOrbisDynamic };
 // once so the app's components stay terse. One migration caveat: no
 // `on("prompt_accepted")` listeners — see NowPlaying/EvolveScene for what
 // replaced them. There is no generic "message-of-type" helper in the package
-// — per-type consumers use the typed per-type hooks directly; the one
-// catch-all still used here is `useViskoOrbisDynamicMessage` (StatusBadge's
-// `command_error` filter).
+// — per-type consumers use the typed per-type hooks directly. Refusals are
+// not read from any message: each command goes through `run()`
+// (app/lib/command.tsx), which reads a refusal off the call that was refused.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type StateMessage = ViskoOrbisDynamicStateMessage;
@@ -85,14 +83,21 @@ export function getLastAcceptedPrompt(): string | null {
 }
 
 // ── Command senders — thin wrappers over the typed Model's own methods ─────
-// The awaited call IS the ack on js-sdk 3.0.0 (correlated reply). Reply types
-// come from the schema (e.g. setImage → ImageAccepted, setPrompt → PromptAccepted);
-// start/pause/resume/reset resolve undefined because the schema declares no payload.
+// The awaited call IS the ack on js-sdk 3.x (correlated reply). Reply types
+// come from the schema: setPrompt → prompt_accepted, setImage → image_accepted,
+// setResolution → resolution_accepted, setAudioPrompt → audio_prompt_accepted,
+// setAudioEnabled → audio_enabled_accepted, pause → generation_paused,
+// resume → generation_resumed, reset → generation_reset. start and setSeed
+// declare no reply and resolve `undefined` on success too.
+//
+// A refused command never rejects: it resolves `undefined`. Components send
+// these through `run()` (app/lib/command.tsx), which reads the refusal off the
+// call and shows it in StatusBadge.
 export const sendSetPrompt = async (s: ReactorStore, prompt: string) => {
   const reply = await s.setPrompt({ prompt });
-  // A resolved await means the model took the prompt (3.0 correlated ack), so
-  // this is the earliest point the text is known-good to pin for display.
-  lastAcceptedPrompt = prompt;
+  // The `prompt_accepted` reply is the earliest point the text is known-good
+  // to pin for display. `undefined` means the model refused it.
+  if (reply !== undefined) lastAcceptedPrompt = prompt;
   return reply;
 };
 export const sendSetImage = (s: ReactorStore, image: FileRef) =>

@@ -21,7 +21,7 @@ The frontend's job is to (a) start the generation, (b) keep the user steering it
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Connection** | The lifecycle of the model session (`disconnected → connecting → waiting → ready`; plus `pending` (SR-priming after start) and `capacity` (429 pod-busy, auto-retried — NOT a real disconnect)) | `useViskoOrbisDynamic().status`, `.connect()`, `.disconnect()`                                                                                                                        |
 | **Events**     | Things you send TO the model. Always async.                                                                                                                                                     | `useViskoOrbisDynamic().setPrompt({...})`, `.setImage({...})`, `.setSeed({...})`, `.setResolution({...})`, `.setAudioEnabled({...})`, `.start()`, `.pause()`, `.resume()`, `.reset()` |
-| **Messages**   | Things the model sends BACK to you — including the all-important `state` snapshot.                                                                                                              | `useViskoOrbisDynamicState((m) => …)`, `useViskoOrbisDynamicCommandError`, `useViskoOrbisDynamicImageAccepted`, etc.                                                                    |
+| **Messages**   | Things the model sends BACK to you — including the all-important `state` snapshot.                                                                                                              | `useViskoOrbisDynamicState((m) => …)`, `useViskoOrbisDynamicChunkComplete`, `useViskoOrbisDynamicImageAccepted`, etc.                                                                    |
 | **Tracks**     | `main_video` (rendered) + `main_audio` (a real audio track, mixed into the same view).                                                                                                          | `<ViskoOrbisDynamicMainVideoView audioTrack="main_audio" />`                                                                                                                          |
 
 You almost never have to drop below this surface. If you find yourself reaching for `@reactor-team/js-sdk` directly, stop and re-read the typed hooks list — there's likely a typed hook you're missing. The one documented exception is the recording surface (`SnapClip`), a base-SDK feature the typed packages deliberately do not re-export.
@@ -34,7 +34,7 @@ These come from the model's own schema doc-comments and the productize hand-off.
 
 - **Startup is minutes.** One live session per deployment; the SR model compiles, then the model runs **three warmup chunks** before it answers commands. `StatusBadge` labels `waiting` honestly rather than spinning a mystery. A crashed/hard-exited client can hold the pod as a "zombie" until the reaper frees it (~1–2 minutes — one empirical data point, N=1); retries there are cheap, don't treat it as "the example is broken".
 - **The first chunk emits ZERO frames** (`frames_emitted: 0` — SR priming). First picture lands ~2 chunks / ~3.7 s in. Don't surface chunk 1 as an error; hold a "priming" state (the `Video` overlay + `StatusBadge` both do). **Caveat:** on a warm run the whole window can pass in under a second-poll, so describe it in copy as _something you may briefly see_, not a guaranteed always-visible state — clients who never spot it should not think the stream is stuck.
-- **A 429 is CAPACITY, not a disconnect.** The deployment holds one live session; when it's busy the API returns `429 no available capacity`. The SDK collapses this into `disconnected` + a transient error, so a naive UI reads "broken" exactly when the pod is just busy. `StatusBadge` detects the capacity message in `lastError`, shows a dedicated "At capacity — retrying…" state, and **auto-retries with backoff** (a crashed/zombie session frees the pod in ~1–2 minutes). Don't ever surface raw 429s as plain `disconnected`.
+- **A 429 is CAPACITY, not a disconnect.** The deployment holds one live session; when it's busy the API returns `429 no available capacity`. The SDK collapses this into `disconnected` + a transient error, so a naive UI reads "broken" exactly when the pod is just busy. `StatusBadge` detects the capacity message in the latest connection error (`useSessionError()` in `app/lib/command.tsx`, which skips command refusals), shows a dedicated "At capacity — retrying…" state, and **auto-retries with backoff** (a crashed/zombie session frees the pod in ~1–2 minutes). Don't ever surface raw 429s as plain `disconnected`.
 - **Generation resolution ≠ delivery resolution.** The model generates at 832×480; the delivery stage upscales to the picked tier (e.g. `1080p / 2k / 4k`). The resolution picker changes the delivered raster, NOT what the model invents. The `SessionOptions` panel says this out loud.
 - **THE HERO — prompts are PER-CHUNK, and CONFIRM the morph.** `set_prompt` mid-run morphs the scene at the next chunk boundary. Observable confirmation is a first-class need, not a nicety — a morph that doesn't visibly land in one chunk reads as "didn't work". `EvolveScene` shows a pending state until `prompt_accepted` lands; `NowPlaying` stamps "morphed @ chunk N". Don't just assert the morph fired; let the client verify it.
 - **Command lifecycles differ.** Get these right or your UI lies:
@@ -65,8 +65,8 @@ A real-time video session is a state machine. This app maps it to **two visible 
 
 | UI phase  | When                                                                      | What's visible                                                                                        | What's hidden            |
 | --------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------ |
-| **Setup** | `snapshot.started === false` (or no snapshot — fresh page / disconnected) | StatusBadge · CommandError · prompt presets · image picker · session options (resolution/seed/audio)  | NowPlaying · EvolveScene |
-| **Live**  | `snapshot.started === true` (running OR paused)                           | StatusBadge · CommandError · NowPlaying (Pause/Resume/Reset + done-CTA) · EvolveScene (live steering) | setup controls           |
+| **Setup** | `snapshot.started === false` (or no snapshot — fresh page / disconnected) | StatusBadge (with the latest refusal) · prompt presets · image picker · session options (resolution/seed/audio)  | NowPlaying · EvolveScene |
+| **Live**  | `snapshot.started === true` (running OR paused)                           | StatusBadge (with the latest refusal) · NowPlaying (Pause/Resume/Reset + done-CTA) · EvolveScene (live steering) | setup controls           |
 
 Components self-hide via early returns on the snapshot. No orchestration logic in the parent — adding a new component means dropping it into the sidebar and putting the right early-return at its top.
 
@@ -206,12 +206,12 @@ useViskoPromptAccepted(() => setMorphPending(false));
 
 A listener on an ack still compiles and simply never runs, which is why `EvolveScene` and `NowPlaying` carry an explicit "INTENTIONAL SILENCE" comment where one would otherwise look missing. Drive the morph-pending state, the "morphed @ chunk N" stamp, and the I2V gate off the awaits, as the example already does.
 
-What genuinely broadcasts to every connection is `state`, `chunk_complete`, `generation_started`, `generation_reset`, and `command_error`. That split is the rule for multi-client work: anything every client must agree on has to broadcast, and the `state` snapshot is what that is for. Never build shared UI state out of a command's reply.
+What genuinely broadcasts to every connection is `state`, `chunk_complete`, `generation_started`, and `generation_reset` (the model also broadcasts a legacy `command_error`, which this app does not read). That split is the rule for multi-client work: anything every client must agree on has to broadcast, and the `state` snapshot is what that is for. Never build shared UI state out of a command's reply.
 
 Two corollaries worth holding on to:
 
 - **Awaiting a command that answers with nothing is still a barrier.** The runtime acknowledges every correlated command once its handler has run, so a resolved await means the model is done. Delete any sleep that existed to "give the model time".
-- **Commands never reject.** A refused command resolves `undefined` and the reason arrives as a `command_error` broadcast, so `try/catch` is not how you detect failure — test the resolved value.
+- **Commands never reject.** A refused command resolves `undefined`, and the SDK raises the failure on its `error` event with `operation: "sendCommand"`, the model's code and its reason. So `try/catch` is not how you detect failure. Every command in this app goes through `run()` (`app/lib/command.tsx`), which reads the refusal off the call that was refused and hands it to `StatusBadge`. A reply-declaring command (`set_prompt`, `set_image`, `pause`, …) that resolves `undefined` with no failure attached still counts as refused, with a generic reason. Read refusals off the call, never off the `command_error` broadcast: it also reaches clients that did not send the command.
 
 ## Sending events — the typed methods
 
@@ -324,7 +324,6 @@ One typed subscription hook per message:
 | Hook                                                                                             | Purpose                                                                                                                                                                |
 | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `useViskoOrbisDynamicState(handler)`                                                              | The snapshot. **Almost everything you need is here.**                                                                                                                  |
-| `useViskoOrbisDynamicCommandError(handler)`                                                       | A command was rejected (bad preconditions / bad input). Render somewhere visible — `CommandError` already does.                                                        |
 | `useViskoOrbisDynamicImageAccepted(handler)`                                                      | An upload decoded. **The gate for the I2V launch chain** (above), or an "image ready ✓" toast on `setImage`-only flows.                                                |
 | `useViskoOrbisDynamicPromptAccepted(handler)`                                                     | A prompt was accepted. Toast notifications.                                                                                                                            |
 | `useViskoOrbisDynamicChunkComplete(handler)`                                                      | One chunk finished. Progress sounds / telemetry. Its `frames_emitted: 0` on chunk 1 is EXPECTED (SR priming) — don't treat as error.                                   |
@@ -339,7 +338,7 @@ One typed subscription hook per message:
 `SessionOptions` (resolution + seed) and `AudioPanel` (audio-enabled) are reference implementations. The shared rules:
 
 - **Render options from live data.** The resolution picker maps over `snapshot.available_resolutions` (filtered to strings) — a deployment-configured list, and the only source. There is no hard-coded fallback: an empty list renders an empty picker rather than inventing tiers the deployment did not offer. Alongside the named delivery tiers the list carries `native`, which ships the model's own 832×480 geometry instead of upscaling.
-- **`set_resolution` validates against the deployment's list.** Passing a string not on `available_resolutions` produces a `command_error` naming the offered list — `CommandError` surfaces it for free.
+- **`set_resolution` validates against the deployment's list.** Passing a string not on `available_resolutions` is refused with a reason naming the offered list — `run()` hands it to `StatusBadge` for free.
 - **Apply-at-next-start copy.** These values are read once when `start` fires. If the user changes them mid-run, the running generation keeps what it started with. Both panels say "applies at the next start" when `started === true`.
 - **Seed semantics.** The model never draws its own seed — same seed + same prompts reproduces the same video. Default 42.
 
@@ -463,7 +462,7 @@ Before merging a new control or feature:
 - [ ] All event calls use typed wrappers (`setPrompt`, not `sendCommand`) and are `await`ed
 - [ ] I2V launch chains `uploadFile → setImage → image_accepted → setPrompt → start` with the resolver parked BEFORE `setImage`
 - [ ] Live-scene mutations call the typed method with NO `start()`
-- [ ] Renders `command_error` (the existing `CommandError` handles it — don't suppress)
+- [ ] Sends every command through `run()` so its refusal shows in `StatusBadge` (don't call the typed methods bare)
 - [ ] New prompts in `app/lib/prompts.ts` are full paragraphs, one continuous take, evolutions re-establish the world
 - [ ] Resolution / audio / seed controls use "applies at next start" copy when `started === true`
 - [ ] Brand colors via Tailwind tokens, not hardcoded hex

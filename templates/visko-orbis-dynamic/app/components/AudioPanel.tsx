@@ -7,6 +7,7 @@ import {
   sendSetAudioEnabled,
   type StateMessage,
 } from "../lib/visko";
+import { useCommand } from "../lib/command";
 
 // Audio controls.
 //
@@ -33,6 +34,7 @@ import {
 // mistake, so the example leaves it out and says why.
 export function AudioPanel() {
   const s = useViskoOrbisDynamic();
+  const { run } = useCommand();
   const status = s.status;
   const [snapshot, setSnapshot] = useState<StateMessage | null>(null);
 
@@ -58,7 +60,11 @@ export function AudioPanel() {
         <span className="text-xs text-zinc-400">Generate sound</span>
         <button
           disabled={!ready}
-          onClick={() => sendSetAudioEnabled(s, !audioOn)}
+          onClick={() =>
+            void run("set_audio_enabled", () =>
+              sendSetAudioEnabled(s, !audioOn),
+            )
+          }
           className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
             audioOn
               ? "border-brand bg-zinc-900 text-brand"
