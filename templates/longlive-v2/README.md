@@ -51,17 +51,19 @@ The sidebar is **phase-driven** by the model's `state` snapshot (`snapshot.start
 
 ## Code tour
 
-| Path                             | What it is                                             |
-| -------------------------------- | ------------------------------------------------------ |
-| `app/LongLiveApp.tsx`            | Provider + phase-driven layout                         |
-| `app/components/Storyboard.tsx`  | Setup: compose beats, load presets, "Start storyboard" |
-| `app/components/Timeline.tsx`    | Visual chunk timeline — scenes, beats, playhead        |
-| `app/components/Director.tsx`    | Live: fire/schedule shots & cuts                       |
-| `app/components/NowPlaying.tsx`  | Live: active prompt, scene budget, pause/resume/reset  |
-| `app/lib/storyboard-store.ts`    | Zustand store for the authored storyboard              |
-| `app/lib/prompts.ts`             | Preset storyboards (full multi-shot sequences)         |
-| `app/api/reactor/token/route.ts` | Mints the short-lived, session-scoped JWT server-side  |
-| `app/components/SnapClip.tsx`    | Model-agnostic clip recording (drop-in)                |
+| Path                              | What it is                                                  |
+| --------------------------------- | ----------------------------------------------------------- |
+| `app/LongLiveApp.tsx`             | Provider + phase-driven layout                              |
+| `app/components/Storyboard.tsx`   | Setup: compose beats, load presets, "Start storyboard"      |
+| `app/components/Timeline.tsx`     | Visual chunk timeline — scenes, beats, playhead             |
+| `app/components/Director.tsx`     | Live: fire/schedule shots & cuts                            |
+| `app/components/NowPlaying.tsx`   | Live: active prompt, scene budget, pause/resume/reset       |
+| `app/lib/storyboard-store.ts`     | Zustand store for the authored storyboard                   |
+| `app/lib/command.tsx`             | `run()`: sends a command and reads its refusal off the call |
+| `app/components/CommandError.tsx` | Shows the latest refusal and the model's reason             |
+| `app/lib/prompts.ts`              | Preset storyboards (full multi-shot sequences)              |
+| `app/api/reactor/token/route.ts`  | Mints the short-lived, session-scoped JWT server-side       |
+| `app/components/SnapClip.tsx`     | Model-agnostic clip recording (drop-in)                     |
 
 ## Going further
 
