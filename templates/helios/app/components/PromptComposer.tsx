@@ -6,6 +6,7 @@ import {
   useHeliosState,
   type HeliosStateMessage,
 } from "@reactor-models/helios";
+import { useCommand } from "../lib/command";
 import { TEXT_SCENES } from "../lib/prompts";
 
 // Setup-phase panel. Lets the user pick a preset or write their own
@@ -17,6 +18,7 @@ import { TEXT_SCENES } from "../lib/prompts";
 // to keep the lesson tight.
 export function PromptComposer() {
   const { status, setPrompt, start } = useHelios();
+  const { run } = useCommand();
   const [text, setText] = useState("");
   const [snapshot, setSnapshot] = useState<HeliosStateMessage | null>(null);
 
@@ -35,8 +37,13 @@ export function PromptComposer() {
 
   async function send(prompt: string) {
     if (!ready || !prompt.trim()) return;
-    await setPrompt({ prompt: prompt.trim() });
-    await start();
+    // Stop at the first refusal: `start` without an accepted prompt would
+    // only be refused too. <CommandError /> shows the reason.
+    const accepted = await run("set_prompt", () =>
+      setPrompt({ prompt: prompt.trim() }),
+    );
+    if (!accepted.ok) return;
+    await run("start", start, { expectsReply: false });
   }
 
   return (
