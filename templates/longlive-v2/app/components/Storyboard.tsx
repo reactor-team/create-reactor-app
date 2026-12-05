@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useLongliveV2, useLongliveV2State } from "@reactor-models/longlive-v2";
 import type { LongliveV2StateMessage } from "@reactor-models/longlive-v2";
+import { useCommand } from "../lib/command";
 import { useStoryboard, type BeatKind } from "../lib/storyboard-store";
 import { STORYBOARDS } from "../lib/prompts";
 import {
@@ -24,6 +25,7 @@ import {
 export function Storyboard() {
   const { status, setShot, scheduleShot, scheduleSceneCut, start } =
     useLongliveV2();
+  const { run } = useCommand();
   const { beats, setOpening, addBeat, remove, load, clear } = useStoryboard();
   const [snapshot, setSnapshot] = useState<LongliveV2StateMessage | null>(null);
   const [text, setText] = useState("");
@@ -52,18 +54,27 @@ export function Storyboard() {
     if (!ready || !opener || starting) return;
     setStarting(true);
     try {
-      await setShot({ prompt: opener.prompt });
+      // Stop at the first refusal: the model would start on a plan it
+      // only half accepted. <CommandError> shows the reason.
+      const shot = await run("set_shot", () =>
+        setShot({ prompt: opener.prompt }),
+      );
+      if (!shot.ok) return;
       for (const b of beats.filter((b) => b.atChunk !== 0)) {
-        if (b.kind === "cut") {
-          await scheduleSceneCut({
-            prompt: b.prompt,
-            at_session_chunk: b.atChunk,
-          });
-        } else {
-          await scheduleShot({ prompt: b.prompt, at_session_chunk: b.atChunk });
-        }
+        const scheduled =
+          b.kind === "cut"
+            ? await run("schedule_scene_cut", () =>
+                scheduleSceneCut({
+                  prompt: b.prompt,
+                  at_session_chunk: b.atChunk,
+                }),
+              )
+            : await run("schedule_shot", () =>
+                scheduleShot({ prompt: b.prompt, at_session_chunk: b.atChunk }),
+              );
+        if (!scheduled.ok) return;
       }
-      await start();
+      await run("start", start, { expectsReply: false });
     } finally {
       setStarting(false);
     }

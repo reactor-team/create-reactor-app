@@ -10,6 +10,7 @@ import { Director } from "./components/Director";
 import { Timeline } from "./components/Timeline";
 import { SnapClip } from "./components/SnapClip";
 import { Video } from "./components/Video";
+import { CommandProvider } from "./lib/command";
 
 // JWT resolver passed to <LongliveV2Provider jwtToken>. js-sdk 3.x accepts a static
 // string or a resolver; the SDK calls a resolver on every Reactor API hop
@@ -70,25 +71,27 @@ async function fetchToken(): Promise<string> {
 export function LongLiveApp() {
   return (
     <LongliveV2Provider jwtToken={fetchToken}>
-      <div className="flex min-h-screen flex-col">
-        <Header />
-        <main className="flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:gap-6 lg:p-6">
-          <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
-            <StatusBadge />
-            <CommandError />
-            <NowPlaying />
-            <Storyboard />
-            <Director />
-            <SnapClip />
-          </aside>
-          <section className="flex flex-1 flex-col gap-4">
-            <div className="flex-1">
-              <Video />
-            </div>
-            <Timeline />
-          </section>
-        </main>
-      </div>
+      <CommandProvider>
+        <div className="flex min-h-screen flex-col">
+          <Header />
+          <main className="flex flex-1 flex-col gap-4 p-4 lg:flex-row lg:gap-6 lg:p-6">
+            <aside className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
+              <StatusBadge />
+              <CommandError />
+              <NowPlaying />
+              <Storyboard />
+              <Director />
+              <SnapClip />
+            </aside>
+            <section className="flex flex-1 flex-col gap-4">
+              <div className="flex-1">
+                <Video />
+              </div>
+              <Timeline />
+            </section>
+          </main>
+        </div>
+      </CommandProvider>
     </LongliveV2Provider>
   );
 }
