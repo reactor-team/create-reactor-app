@@ -73,13 +73,14 @@ idle, so the app also disconnects after two quiet minutes.
 | [`app/components/ReferencePicker.tsx`](app/components/ReferencePicker.tsx) | Scenario tabs, the library, uploads. A live pick switches the edit. |
 | [`app/components/EditControls.tsx`](app/components/EditControls.tsx) | Start, stop, time left, and whether your source is reaching the editor. |
 | [`app/components/Stage.tsx`](app/components/Stage.tsx) | Full-width edited video, source inset, warm-up and stall captions. Both video frames fill their containers with a slight crop. |
-| [`app/components/CommandError.tsx`](app/components/CommandError.tsx) | Every refused command, with its code, whose fault it was, and a trace id. |
+| [`app/lib/command.tsx`](app/lib/command.tsx) | `run()`: sends a command and reads its refusal off that call. Model-agnostic, with [`refusal.ts`](app/lib/refusal.ts). |
+| [`app/components/CommandError.tsx`](app/components/CommandError.tsx) | The latest refused command and its code; a failed edit or switch from `session_state.last_error`, with whose fault it was and a trace id. |
 | [`app/api/reactor/token/route.ts`](app/api/reactor/token/route.ts) | Mints a short-lived JWT scoped to `reactor/vidu-s2-editing`, `no-store`. The API key never reaches the browser. |
 
 ## Going further
 
 [`skill/SKILL.md`](skill/SKILL.md) is the guide for extending this app: the
-lifecycle, why the source is published before `start_edit`, how a refused
+lifecycle, why the source is published before `start_edit`, how a failed
 switch arrives after its reply, the null rule, and what to add next.
 
 ## Stack
