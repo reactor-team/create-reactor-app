@@ -36,9 +36,15 @@ import { SourcePanel } from "./components/SourcePanel";
 import { ReferenceImage } from "./components/ReferenceImage";
 import { PointerPanel } from "./components/PointerPanel";
 import { Prompt } from "./components/Prompt";
+import { CommandError } from "./components/CommandError";
 import { Stage } from "./components/Stage";
 import { useSourcePublisher } from "./components/useSourcePublisher";
 import { REACTOR_API_URL } from "@/app/lib/config";
+import {
+  CommandProvider,
+  useCommand,
+  useSessionError,
+} from "@/app/lib/command";
 import {
   diagnosticReducer,
   INITIAL_DIAGNOSTICS,
@@ -97,13 +103,20 @@ export function XmaxX21App() {
       jwtToken={fetchToken}
       connectOptions={{ autoConnect: false }}
     >
-      <Workspace />
+      <CommandProvider>
+        <Workspace />
+      </CommandProvider>
     </XmaxX21Provider>
   );
 }
 
 function Workspace() {
-  const { status, lastError, sessionId } = useXmaxX21();
+  const { status, sessionId } = useXmaxX21();
+  // The error history is for the session, the token and the transport. A
+  // refused command is read off its own call and shown by <CommandError />;
+  // `lastError` would mix the two, so this reads `useSessionError()`.
+  const sessionError = useSessionError();
+  const { dismiss: dismissRefusal } = useCommand();
   const [diagnostics, dispatchDiagnostic] = useReducer(
     diagnosticReducer,
     INITIAL_DIAGNOSTICS
@@ -128,8 +141,8 @@ function Workspace() {
     dispatchDiagnostic({ type: "session", sessionId });
   }, [sessionId]);
   useEffect(() => {
-    if (lastError) reportError(lastError, "sdk");
-  }, [lastError, reportError]);
+    if (sessionError) reportError(sessionError, "sdk");
+  }, [sessionError, reportError]);
 
   const [ui, setUi] = useState<XmaxX21UiState>(DEFAULT_UI_STATE);
   // Webcam is the default source; "video" streams a pre-recorded clip and
@@ -211,6 +224,7 @@ function Workspace() {
       setVideoUrl(null);
       setImageUrl(null);
       setStageCleared(false);
+      dismissRefusal();
     }
   }, [status]);
 
@@ -242,6 +256,7 @@ function Workspace() {
             onError={reportError}
             onClear={() => dispatchDiagnostic({ type: "clear" })}
           />
+          <CommandError />
           <SourcePanel
             generating={ui.generating}
             mode={mode}

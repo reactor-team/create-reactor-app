@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useXmaxX21 } from "@reactor-models/xmax-x2-1";
 import { PRESET_IMAGES } from "@/app/lib/clips";
+import { useCommand } from "@/app/lib/command";
 import { Panel, cn, EYEBROW, FOCUS_RING } from "./ui";
 import type { DiagnosticReporter } from "@/app/lib/errors";
 
 // Reference-image panel for character/object insertion or swap. Picking an
 // image uploads it via the SDK's presigned-URL protocol (uploadFile) and then
 // sends set_reference_image with the returned FileRef. The awaited call answers
-// with `reference_image_accepted`, or `undefined` for an undecodable file — the
-// reason then lands on the SDK's `lastError`, which the shell banners.
+// with `reference_image_accepted`. A file that does not decode fails the call
+// with `invalid_image`; `run()` reads that refusal off the call and
+// <CommandError /> shows the model's reason.
 //
 // Reference swaps apply to the current run with one short output pause.
 // Await acceptance before updating the preview; do not reset the session.
@@ -31,6 +33,7 @@ export function ReferenceImage({
   onBusyChange: (busy: boolean) => void;
 }) {
   const { uploadFile, setReferenceImage, status } = useXmaxX21();
+  const { run } = useCommand();
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,11 +61,14 @@ export function ReferenceImage({
       operation = "uploadFile";
       const ref = await uploadFile(file, { name: file.name });
       // Resolves with `reference_image_accepted`, carrying the dimensions the
-      // model actually decoded. `undefined` means it refused — the reason is on
-      // the SDK's `lastError`, which the shell banners.
+      // model actually decoded. A refusal comes back from `run()` with the
+      // model's code and reason, which <CommandError /> shows.
       operation = "set_reference_image";
-      const accepted = await setReferenceImage({ reference_image: ref });
-      if (!accepted) return;
+      const outcome = await run("set_reference_image", () =>
+        setReferenceImage({ reference_image: ref })
+      );
+      if (!outcome.ok || !outcome.reply) return;
+      const accepted = outcome.reply;
       onAccepted({ width: accepted.width, height: accepted.height });
       setPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
