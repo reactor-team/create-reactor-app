@@ -12,7 +12,6 @@ import {
 } from "react";
 import {
   useViduS2Avatar,
-  useViduS2AvatarCommandError,
   useViduS2AvatarSessionState,
   useViduS2AvatarTranscript,
   type ViduS2AvatarSessionStateMessage,
@@ -31,6 +30,7 @@ import {
   type ReferenceKind,
 } from "./call";
 import type { Character } from "./characters";
+import { useCommand } from "./command";
 
 // The one place the call flow lives.
 //
@@ -134,6 +134,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // ref so they stay stable, and an effect cleanup never fires mid-call.
   const modelRef = useRef(live);
   modelRef.current = live;
+  // Every command goes through `run()`, which reads a refusal off the call
+  // that was refused and hands it to <CommandError />.
+  const { run } = useCommand();
 
   const [snapshot, setSnapshot] =
     useState<ViduS2AvatarSessionStateMessage | null>(null);
@@ -155,8 +158,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   statusRef.current = status;
   const snapshotRef = useRef<ViduS2AvatarSessionStateMessage | null>(null);
   snapshotRef.current = snapshot;
-  const photoRef = useRef<Photo | null>(null);
-  photoRef.current = photo;
   const voicesRef = useRef<ViduS2AvatarVoicesMessage | null>(null);
   voicesRef.current = voices;
   const voiceHintRef = useRef("");
@@ -371,17 +372,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         };
         if (!voicesRef.current) {
           // The catalog is the command's reply: read it off the await.
-          const catalog = await modelRef.current.listVoices();
-          if (catalog) setVoices(catalog);
+          const catalog = await run("list_voices", () =>
+            modelRef.current.listVoices(),
+          );
+          if (catalog.ok && catalog.reply) setVoices(catalog.reply);
         }
         const saved = boundRef.current.get(next.key);
         if (saved) {
-          await modelRef.current.attachAvatar({ avatar_id: saved });
+          const attached = await run(
+            "attach_avatar",
+            () => modelRef.current.attachAvatar({ avatar_id: saved }),
+            { expectsReply: false },
+          );
+          // A saved character expired or belongs elsewhere: forget it and
+          // build it again from the same photo.
+          if (!attached.ok && attached.refusal.code === "AVATAR_NOT_FOUND") {
+            boundRef.current.delete(next.key);
+            const image = await modelRef.current.uploadFile(
+              next.file ?? (await exampleFile(next)),
+            );
+            await run(
+              "create_avatar",
+              () => modelRef.current.createAvatar({ image, name: next.name }),
+              { expectsReply: false },
+            );
+          }
         } else {
           const image = await modelRef.current.uploadFile(
             next.file ?? (await exampleFile(next)),
           );
-          await modelRef.current.createAvatar({ image, name: next.name });
+          await run(
+            "create_avatar",
+            () => modelRef.current.createAvatar({ image, name: next.name }),
+            { expectsReply: false },
+          );
         }
       } catch (error) {
         setNotice(message(error, "The character could not be prepared."));
@@ -389,7 +413,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setBusy(null);
       }
     },
-    [],
+    [run],
   );
 
   const choose = useCallback(
@@ -446,20 +470,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     );
   }, [voices]);
 
-  // ── Refusals ─────────────────────────────────────────────────────────────
-
-  useViduS2AvatarCommandError((error) => {
-    // A refused `start_call` never became a call, so nothing else releases
-    // the microphone it published.
-    if (error.command === "start_call") releaseMedia();
-    // A saved character expired or belongs elsewhere: forget it and build it
-    // again from the same photo.
-    if (error.code === "AVATAR_NOT_FOUND" && photoRef.current) {
-      boundRef.current.delete(photoRef.current.key);
-      void prepare(photoRef.current);
-    }
-  });
-
   // ── The call ─────────────────────────────────────────────────────────────
 
   const startCall = useCallback(async () => {
@@ -468,30 +478,38 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setBusy("starting");
     try {
       const mode = await openMedia(setup.callMode);
-      await modelRef.current.startCall(
-        startCallParams({ ...setup, callMode: mode }),
+      const started = await run(
+        "start_call",
+        () =>
+          modelRef.current.startCall(
+            startCallParams({ ...setup, callMode: mode }),
+          ),
+        { expectsReply: false },
       );
+      // A refused `start_call` never became a call, so nothing else releases
+      // the microphone it published.
+      if (!started.ok) releaseMedia();
     } catch (error) {
       releaseMedia();
       setNotice(message(error, "The call did not start."));
     } finally {
       setBusy(null);
     }
-  }, [phase, setup, openMedia, releaseMedia]);
+  }, [phase, setup, openMedia, releaseMedia, run]);
 
   const endCall = useCallback(async () => {
     setBusy("ending");
     try {
-      const ended = await modelRef.current.endCall();
-      if (ended)
+      const ended = await run("end_call", () => modelRef.current.endCall());
+      if (ended.ok && ended.reply)
         setLastCall({
-          reason: ended.end_reason,
-          seconds: ended.duration_seconds,
+          reason: ended.reply.end_reason,
+          seconds: ended.reply.duration_seconds,
         });
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [run]);
 
   const say = useCallback(
     (text: string) => {
@@ -503,12 +521,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           -TRANSCRIPT_CEILING,
         ),
       );
-      void modelRef.current.say({ text: line });
+      void run("say", () => modelRef.current.say({ text: line }), {
+        expectsReply: false,
+      });
     },
-    [],
+    [run],
   );
 
-  const interrupt = useCallback(() => void modelRef.current.interrupt(), []);
+  const interrupt = useCallback(
+    () =>
+      void run("interrupt", () => modelRef.current.interrupt(), {
+        expectsReply: false,
+      }),
+    [run],
+  );
 
   // Muting stops sending sound without renegotiating the track.
   const toggleMic = useCallback(() => {
@@ -520,10 +546,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const changeVoice = useCallback(
     async (voice: string) => {
-      const updated = await modelRef.current.updateCall({ voice });
-      if (updated) setSetup((current) => ({ ...current, voice }));
+      const updated = await run("update_call", () =>
+        modelRef.current.updateCall({ voice }),
+      );
+      if (updated.ok) setSetup((current) => ({ ...current, voice }));
     },
-    [],
+    [run],
   );
 
   const addReference = useCallback(
@@ -539,27 +567,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       imageID?: string;
     }) => {
       const note = text.trim();
-      const applied = await modelRef.current.setReferenceImages({
-        images: [
-          {
-            image_url: url.trim(),
-            image_id: imageID ?? `${kind}-${Date.now().toString(36)}`,
-            kind,
-            ...(note && { text: note }),
-          },
-        ],
-      });
-      return applied !== undefined;
+      const applied = await run("set_reference_images", () =>
+        modelRef.current.setReferenceImages({
+          images: [
+            {
+              image_url: url.trim(),
+              image_id: imageID ?? `${kind}-${Date.now().toString(36)}`,
+              kind,
+              ...(note && { text: note }),
+            },
+          ],
+        }),
+      );
+      return applied.ok;
     },
-    [],
+    [run],
   );
 
-  const clearReference = useCallback(async (imageID: string | null) => {
-    const applied = await modelRef.current.clearReferenceImages(
-      imageID ? { image_ids: [imageID] } : {},
-    );
-    return applied !== undefined;
-  }, []);
+  const clearReference = useCallback(
+    async (imageID: string | null) => {
+      const applied = await run("clear_reference_images", () =>
+        modelRef.current.clearReferenceImages(
+          imageID ? { image_ids: [imageID] } : {},
+        ),
+      );
+      return applied.ok;
+    },
+    [run],
+  );
 
   const endSession = useCallback(async () => {
     releaseMedia();

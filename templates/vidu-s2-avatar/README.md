@@ -78,7 +78,8 @@ connected session bills whether or not a call is running.
 | [`app/components/References.tsx`](app/components/References.tsx) | Call: choose, replace, and remove reference images, or use a public URL. |
 | [`app/components/Stage.tsx`](app/components/Stage.tsx) | The character's video and voice, the portrait until frames arrive, stall and warm-up captions, your camera. |
 | [`app/components/Transcript.tsx`](app/components/Transcript.tsx) | Both sides of the conversation. |
-| [`app/components/CommandError.tsx`](app/components/CommandError.tsx) | Every refused command, with its code, whose fault it was, and a trace id. |
+| [`app/lib/command.tsx`](app/lib/command.tsx) | `run()`: sends a command and reads its refusal off that call. Model-agnostic, with [`refusal.ts`](app/lib/refusal.ts). |
+| [`app/components/CommandError.tsx`](app/components/CommandError.tsx) | The latest refused command and its code; a failed avatar or call from `session_state.last_error`, with whose fault it was and a trace id. |
 | [`app/components/SnapClip.tsx`](app/components/SnapClip.tsx) | Model-agnostic. Captures the last N seconds via `requestClip(...)` and previews them with the SDK's `<ClipPlayer>` and `<ClipDownloadButton>`. |
 | [`app/api/reactor/token/route.ts`](app/api/reactor/token/route.ts) | Mints a short-lived JWT scoped to `reactor/vidu-s2-avatar`, `no-store`. The API key never reaches the browser. |
 
