@@ -3,6 +3,7 @@
 import { useSanaStreaming } from "@reactor-models/sana-streaming";
 import { Button, Panel, SegmentedToggle } from "./ui";
 import type { SanaMode } from "../lib/types";
+import { useCommand } from "../lib/command";
 import { startGeneration } from "../lib/state";
 import { Playback } from "./Playback";
 import { SeedField } from "./SeedField";
@@ -42,6 +43,7 @@ export function ModeInput({
   onReset: () => void;
 }) {
   const { start, status } = useSanaStreaming();
+  const { run } = useCommand();
   const ready = status === "ready";
 
   const handleModeChange = (m: SanaMode) => {
@@ -50,7 +52,9 @@ export function ModeInput({
   };
 
   const onStart = () => {
-    void startGeneration({ start });
+    void run("start", () => startGeneration({ start }), {
+      expectsReply: false,
+    });
   };
 
   return (

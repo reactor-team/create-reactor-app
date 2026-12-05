@@ -34,7 +34,7 @@ The **Input panel** (`ModeInput`) is phase-aware on the model's `started` flag: 
 
 | Concept                    | API                                                                                                                                                           |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Connection**             | `useSanaStreaming()` → `status`, `connect()`, `disconnect()`, `lastError`. Four states: disconnected → connecting → waiting → ready.                          |
+| **Connection**             | `useSanaStreaming()` → `status`, `connect()`, `disconnect()`. Four states: disconnected → connecting → waiting → ready. Connection errors: `useSessionError()`. |
 | **Commands (you send)**    | `useSanaStreaming()` → `setPrompt`, `setSeed`, `setAnchorInterval`, `start`, `pause`, `resume`, `reset` (+ `publish` / `unpublish`).                          |
 | **Messages (you receive)** | `useSanaStreamingState((msg) => …)`, `useSanaStreamingCommandError((msg) => …)`, `useSanaStreamingGenerationReset((msg) => …)`, and a hook per other message. |
 | **Tracks**                 | `<SanaStreamingMainVideoView />` — pre-bound `<ReactorView track="main_video">` for output. Input is the `camera` track you `publish` into.                   |
@@ -114,7 +114,7 @@ browser ever holds.
 The browser sends commands and renders model-reported state; it never tracks generation state optimistically.
 
 - The typed `state` snapshot (`useSanaStreamingState`) is the **only** thing that mutates the reducer. The model sends it on connect, after every accepted command, and at each chunk boundary, so the UI renders from one message instead of accumulating individual events. `app/lib/state.ts:reduce` projects it into `SanaState` (`app/lib/types.ts`): `running`, `started`, `paused`, `currentChunk`, `currentPrompt`, `seed`. Every gate in the UI — the Input panel's setup-vs-playback phase (`started`), pause-vs-resume (`paused`) — keys off this state, not local guesses.
-- `command_error` is handled imperatively in the `Workspace` shell via its own typed hook — `useSanaStreamingCommandError` → a transient 6s banner (`<CommandError>`). The reset cleanup does **not** go through a hook: `generation_reset` answers `reset()`, so `Playback` calls `onReset` on the resolved await, which bumps `resetNonce` (children clear their local UI in step) and blacks out the stage until generation runs again.
+- A refused command is read off its own call: every command goes through `run()` in `app/lib/command.tsx`, and `<CommandError>` shows the latest refusal until the next command succeeds. The reset cleanup does **not** go through a hook: `generation_reset` answers `reset()`, so `Playback` calls `onReset` on the resolved await, which bumps `resetNonce` (children clear their local UI in step) and blacks out the stage until generation runs again.
 - Reset local state to `DEFAULT_STATE` on full disconnect so a reconnect starts clean.
 
 No `autoConnect` — `<StatusBadge>` surfaces the four-state machine with Connect/Disconnect buttons so the lifecycle is visible. Flip on `connectOptions={{ autoConnect: true }}` for a production app.
@@ -129,9 +129,29 @@ No `autoConnect` — `<StatusBadge>` surfaces the four-state machine with Connec
 ## Where a result arrives: the call, or a subscription
 
 A command resolves when the model's handler has finished, and carries whatever
-that handler answered with. **None of them reject:** a refusal arrives as a
-broadcast `command_error` and resolves the call with `undefined`, and so does a
-send that never completed, with the reason on `lastError`.
+that handler answered with. **None of them reject:** a refused call resolves
+`undefined`, and the failure arrives on the SDK `error` event with
+`operation: "sendCommand"` and the model's reason. `run()` in
+`app/lib/command.tsx` collects that event for the span of one call and returns
+either the reply or the refusal; pass `{ expectsReply: false }` for `start`,
+`setSeed` and `setAnchorInterval`, which resolve `undefined` on success too:
+
+```tsx
+const { run } = useCommand();
+const outcome = await run("reset", reset);
+if (outcome.ok) onReset(); // else <CommandError /> shows outcome.refusal
+```
+
+The model also broadcasts `command_error` to every connection. Do not read
+refusals from it: it reaches clients that did not send the command. And do not
+read them from `lastError`, which mixes them with connection failures;
+`StatusBadge` reads `useSessionError()`, which skips command failures.
+
+One failure does not come off the call. The model processes a prompt when it
+edits the next chunk, so a prompt it cannot process is reported about one chunk
+after `prompt_accepted`, as a `command_error` for `set_prompt`, and the model
+keeps the prompt it accepted before. `Prompt.tsx` listens for that one case
+(`useLatePromptFailure`), only after an accepted `set_prompt` from this client.
 
 | The model | Reaches you | Sana commands |
 | --- | --- | --- |
@@ -154,7 +174,7 @@ Each message has its own typed hook; subscribe to only the ones you care about, 
 | Message (hook)                                         | Role                                                             |
 | ------------------------------------------------------ | ---------------------------------------------------------------- |
 | `state` (`useSanaStreamingState`)                      | Broadcast. **The only reducer input.** Full snapshot.             |
-| `command_error` (`useSanaStreamingCommandError`)       | Broadcast. `{ command, reason }`. Always surface it (the shell banners it). |
+| `command_error` (`useSanaStreamingCommandError`)       | Broadcast. `{ command, reason }`. Not the refusal path (see above); read only for a prompt that fails a chunk after `prompt_accepted`. |
 | `chunk_complete` (`useSanaStreamingChunkComplete`)     | Broadcast. Per-chunk progress. Informational.                    |
 | `generation_started` / `_complete` (matching hooks)    | Broadcast. Informational lifecycle markers.                      |
 | `anchored` (`useSanaStreamingAnchored`)                | Broadcast when the edit re-grounds on the source (see `setAnchorInterval`). |
@@ -192,5 +212,5 @@ Anything that should change what the UI shows belongs in the reducer, fed only b
 2. Status-gate every command on `status === "ready"`.
 3. Use the typed `useSanaStreaming()` methods; subscribe via the per-message hooks.
 4. Keep model state in the reducer (fed only by `state`); keep local UI drafts resettable on `resetNonce`.
-5. Surface failures via `command_error` (`<CommandError>`).
+5. Send commands through `run()` (`app/lib/command.tsx`) so refusals reach `<CommandError>`.
 6. Brand colors via the `bg-brand` / `text-active` Tailwind tokens (from `@reactor-team/ui`).

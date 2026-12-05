@@ -43,7 +43,7 @@ The model is the **source of truth**: only `state` messages mutate local state, 
 
 > **Streaming a clip, not uploading it.** A selected video is played in a `<video>` element and captured with `captureStream()`; that track is published as `camera`. From v2.0.0 the model is live-only - the file path and its `set_mode` / `set_video` commands are gone from the schema - so starting is just `start`.
 
-The app talks to the model through the typed SDK: `<SanaStreamingProvider jwtToken={fetchToken}>` (model name + tracks baked in), the `useSanaStreaming()` hook for status and one typed method per command (`setPrompt`, `start`, …), per-message hooks like `useSanaStreamingState` / `useSanaStreamingCommandError`, and `<SanaStreamingMainVideoView />` for output. The one exception is `app/components/SnapClip.tsx`, which uses `@reactor-team/js-sdk` directly for model-agnostic clip recording.
+The app talks to the model through the typed SDK: `<SanaStreamingProvider jwtToken={fetchToken}>` (model name + tracks baked in), the `useSanaStreaming()` hook for status and one typed method per command (`setPrompt`, `start`, …), per-message hooks like `useSanaStreamingState`, and `<SanaStreamingMainVideoView />` for output. The exceptions are `app/components/SnapClip.tsx`, which uses `@reactor-team/js-sdk` directly for model-agnostic clip recording, and `app/lib/command.tsx`, which reads a refused command off its own call through the SDK `error` event.
 
 ## Code tour
 
@@ -60,6 +60,8 @@ The app talks to the model through the typed SDK: `<SanaStreamingProvider jwtTok
 | `app/components/Prompt.tsx`            | Prompt textarea + Apply, preset chips, active prompt                              |
 | `app/components/Stage.tsx`             | Edited output — single in webcam mode; split with `your video` in video mode      |
 | `app/lib/state.ts`                     | Reduces the typed `state` message into `SanaState`; the start flow                |
+| `app/lib/command.tsx`                  | `run()`: sends a command and reads its refusal off the call (model-agnostic)      |
+| `app/components/CommandError.tsx`      | Shows the latest refused command and the model's reason                           |
 | `app/api/reactor/token/route.ts`       | Mints the short-lived, session-scoped JWT server-side                             |
 | `app/components/SnapClip.tsx`          | Model-agnostic clip recording on `@reactor-team/js-sdk` (drop-in)                 |
 
