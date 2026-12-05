@@ -27,9 +27,17 @@ export function DirectingControls() {
       .finally(() => setBusy(false));
   };
 
+  // `instruct` resolves with the upstream acceptance ack. A refused
+  // instruction never reaches `travelState.user_instructions`, so keep the
+  // text in the box and say so instead of clearing it as if it landed.
   const send = () => {
     if (!text.trim()) return;
-    run(() => instruct(text.trim()).then(() => setText("")));
+    run(() =>
+      instruct(text.trim()).then(({ accepted }) => {
+        if (accepted) setText("");
+        else setError("Instruction not accepted.");
+      }),
+    );
   };
 
   const instructions = travelState?.user_instructions ?? [];
