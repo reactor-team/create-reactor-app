@@ -65,6 +65,7 @@ export function ImageStarter() {
   // state snapshot in one go. Because both pieces of conditioning ride
   // on a single message, the following `start` can't slip past them
   // on the wire — we don't have to await any acknowledgment here.
+  // docs:start start-from-example
   async function startFromExample(scene: Scene & { imageUrl: string }) {
     setBusy(scene.label);
     try {
@@ -76,11 +77,13 @@ export function ImageStarter() {
       setBusy(null);
     }
   }
+  // docs:end start-from-example
 
   // Custom upload: we ONLY change the image. The user types their own
   // prompt in the textarea above and clicks Start — at that point
   // PromptComposer fires `setPrompt + start` and the model picks up
   // the image we set here.
+  // docs:start upload-custom-image
   async function uploadCustomImage(file: File) {
     setBusy(file.name);
     try {
@@ -90,6 +93,7 @@ export function ImageStarter() {
       setBusy(null);
     }
   }
+  // docs:end upload-custom-image
 
   const customImageSet = snapshot?.image_set === true;
 

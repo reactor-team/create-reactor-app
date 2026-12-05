@@ -18,6 +18,7 @@ import { Video } from "./components/Video";
 // that created it, and the SDK calls the resolver again on every later hop
 // the session makes — so the resolver must return the SAME token for the
 // token's whole life, and only re-mint close to expiry.
+// docs:start token-resolver
 const TOKEN_REFRESH_SKEW_MS = 60_000;
 let cachedToken: { jwt: string; expiresAtMs: number } | null = null;
 let inflightToken: Promise<string> | null = null;
@@ -46,6 +47,7 @@ async function fetchToken(): Promise<string> {
   })();
   return inflightToken;
 }
+// docs:end token-resolver
 
 // No `autoConnect`, and no Connect button anywhere: the ONLY way a session
 // starts is queueing a composed episode (EpisodeComposer.queueEpisode calls

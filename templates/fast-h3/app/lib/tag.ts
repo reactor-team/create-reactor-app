@@ -4,12 +4,14 @@
 // panel know what a clip *is* without keeping local state a reconnect
 // could lose.
 
+// docs:start episode-tag
 export interface EpisodeTag {
   episode: string; // random id grouping one episode's scenes
   title: string;
   scene: number; // 1-based
   scenes: number; // total in the episode
 }
+// docs:end episode-tag
 
 export function makeTag(tag: EpisodeTag): string {
   return JSON.stringify(tag);

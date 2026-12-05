@@ -116,6 +116,7 @@ const providerOptions = LOCAL_RUNTIME
 // `authorization_details` needs this for correctness, since a session may only
 // be operated by the token that created it. This route mints an account-scoped
 // token, so here it is one round trip instead of many.)
+// docs:start token-resolver
 const TOKEN_REFRESH_SKEW_MS = 60_000;
 let cachedToken: { jwt: string; expiresAtMs: number } | null = null;
 let inflightToken: Promise<string> | null = null;
@@ -148,6 +149,7 @@ async function fetchToken(): Promise<string> {
   })();
   return inflightToken;
 }
+// docs:end token-resolver
 
 // The mode is fixed for the life of the session — it picks which Reactor model
 // (adventure or directing) the session connects to — so the provider is mounted

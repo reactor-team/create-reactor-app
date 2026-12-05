@@ -41,6 +41,7 @@ import { makeTag } from "../lib/tag";
 const MAX_PROMPT_CHARS = 800;
 
 export function EpisodeComposer() {
+  // docs:start state-snapshot
   const { status, connect, enqueue, setAutoplay, getState } = useFastH3();
   const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<FastH3StateUpdateMessage | null>(
@@ -50,6 +51,7 @@ export function EpisodeComposer() {
   useEffect(() => {
     if (status !== "ready") setSnapshot(null);
   }, [status]);
+  // docs:end state-snapshot
 
   const [writerEnabled, setWriterEnabled] = useState(false);
   const [idea, setIdea] = useState("");
@@ -112,6 +114,7 @@ export function EpisodeComposer() {
     setScenes([...EXAMPLE_EPISODE.scenes]);
   }
 
+  // docs:start queue-episode
   async function queueEpisode() {
     setBusy("queueing");
     setError(null);
@@ -183,6 +186,7 @@ export function EpisodeComposer() {
       setBusy(null);
     }
   }
+  // docs:end queue-episode
 
   const composed = scenes.length > 0;
   const allScenesWritten =

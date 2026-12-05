@@ -47,6 +47,7 @@ export function Storyboard() {
     setText("");
   }
 
+  // docs:start start-storyboard
   async function startStoryboard() {
     if (!ready || !opener || starting) return;
     setStarting(true);
@@ -67,6 +68,7 @@ export function Storyboard() {
       setStarting(false);
     }
   }
+  // docs:end start-storyboard
 
   return (
     <Panel

@@ -1,5 +1,6 @@
 "use client";
 
+// docs:start video-pane
 import { HeliosMainVideoView } from "@reactor-models/helios";
 
 // The whole right side of the screen — black rounded panel,
@@ -12,3 +13,4 @@ export function Video() {
     </div>
   );
 }
+// docs:end video-pane
