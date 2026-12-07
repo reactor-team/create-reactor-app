@@ -19,6 +19,10 @@
 // - a region is opened and never closed, or closed without being opened;
 // - regions overlap instead of nesting (an end must close the innermost one);
 // - a region name repeats in one file;
+// - a region has no lines besides blank lines and markers (the docs copier
+//   rejects an empty region);
+// - in .tsx/.jsx, a `//` or `/* */` marker sits in JSX children, where
+//   TypeScript reads it as text that the page renders, not as a comment;
 // - a marker has no name, or a name that is not lowercase-kebab-case;
 // - a file outside templates/ has a marker.
 //
@@ -32,6 +36,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -79,18 +84,58 @@ function markerPatterns(path) {
   );
 }
 
+const JSX_KINDS = {
+  ".tsx": ts.ScriptKind.TSX,
+  ".jsx": ts.ScriptKind.JSX,
+};
+
+/**
+ * The 1-based lines of a .tsx/.jsx file where TypeScript parses a `docs:`
+ * marker as JSX text. Empty for any other file type.
+ */
+function jsxTextMarkerLines(path, text) {
+  const kind = JSX_KINDS[extname(path).toLowerCase()];
+  const lines = new Set();
+  if (kind === undefined) return lines;
+  const source = ts.createSourceFile(
+    path,
+    text,
+    ts.ScriptTarget.Latest,
+    false,
+    kind
+  );
+  const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.JsxText) {
+      const chunk = text.slice(node.pos, node.end);
+      for (const m of chunk.matchAll(/docs:(?:start|end)\b/g)) {
+        const at = source.getLineAndCharacterOfPosition(node.pos + m.index);
+        lines.add(at.line + 1);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return lines;
+}
+
 /** Every problem with the markers in one file's `text`, as `path:line: message`. */
 export function checkText(path, text) {
   const errors = [];
-  const open = []; // [name, line]
+  const open = []; // [name, line, has content]
   const seen = new Map();
   const patterns = markerPatterns(path);
+  const jsxText = text.includes("docs:")
+    ? jsxTextMarkerLines(path, text)
+    : new Set();
   let hasMarker = false;
 
   text.split(/\r?\n/).forEach((line, index) => {
     const number = index + 1;
     const loose = MARKER.exec(line);
-    if (!loose) return;
+    if (!loose) {
+      if (line.trim()) for (const region of open) region[2] = true;
+      return;
+    }
     hasMarker = true;
     const where = `${path}:${number}`;
 
@@ -107,6 +152,12 @@ export function checkText(path, text) {
         styles
           ? `${where}: a marker must be a whole line, written ${styles}`
           : `${where}: the docs cannot read regions in ${extname(path) || "this"} files`
+      );
+      return;
+    }
+    if (jsxText.has(number)) {
+      errors.push(
+        `${where}: this marker is JSX text, which the page renders, not a comment; in JSX children write {/* docs:${loose[1]} <name> */}`
       );
       return;
     }
@@ -130,7 +181,7 @@ export function checkText(path, text) {
         return;
       }
       seen.set(name, number);
-      open.push([name, number]);
+      open.push([name, number, false]);
       return;
     }
     if (!open.some(([n]) => n === name)) {
@@ -144,10 +195,13 @@ export function checkText(path, text) {
       );
     }
     // Close it either way, so one mistake reports once.
-    open.splice(
+    const [[, opened, hasContent]] = open.splice(
       open.findIndex(([n]) => n === name),
       1
     );
+    if (!hasContent) {
+      errors.push(`${path}:${opened}: region '${name}' is empty`);
+    }
   });
 
   for (const [name, started] of open) {

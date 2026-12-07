@@ -63,7 +63,7 @@ describe("broken regions", () => {
 
   it("overlap", () => {
     assertOne(
-      "// docs:start a\n// docs:start b\n// docs:end a\n// docs:end b\n",
+      "// docs:start a\n// docs:start b\nx\n// docs:end a\n// docs:end b\n",
       "closes over 'b'"
     );
   });
@@ -113,6 +113,57 @@ describe("broken regions", () => {
       "belong in templates/",
       "bin/lib.ts"
     );
+  });
+
+  it("empty region", () => {
+    for (const body of [
+      "",
+      "\n\n",
+      "  \n// docs:start inner\nx\n// docs:end inner\n",
+    ]) {
+      const text = `// docs:start a\n${body}// docs:end a\n`;
+      const found = errors(text);
+      const empty = found.filter((e) => e.includes("region 'a' is empty"));
+      if (body.includes("x")) {
+        assert.deepEqual(found, [], JSON.stringify(body));
+      } else {
+        assert.equal(found.length, 1, found.join("\n"));
+        assert.ok(empty[0].startsWith(`${TSX}:1:`), empty[0]);
+      }
+    }
+  });
+
+  it("empty region nested in one with content", () => {
+    assertOne(
+      "// docs:start a\nx\n// docs:start b\n\n// docs:end b\n// docs:end a\n",
+      "region 'b' is empty"
+    );
+  });
+
+  it("marker that TypeScript parses as JSX text", () => {
+    for (const marker of ["// docs:start a", "/* docs:start a */"]) {
+      const end = marker.replace("start", "end");
+      const text = `export const A = () => (\n  <div>\n    ${marker}\n    <p>x</p>\n    ${end}\n  </div>\n);\n`;
+      for (const path of [TSX, "templates/x/app/A.jsx"]) {
+        const found = errors(text, path);
+        assert.equal(found.length, 2, `${path}: ${found.join("\n")}`);
+        assert.ok(
+          found[0].startsWith(`${path}:3: this marker is JSX text`),
+          found[0]
+        );
+        assert.ok(
+          found[1].startsWith(`${path}:5: this marker is JSX text`),
+          found[1]
+        );
+      }
+    }
+  });
+
+  it("comment markers outside JSX children in a .tsx file pass", () => {
+    const text =
+      "// docs:start a\nexport const A = () => (\n  <div>\n    {/* docs:start b */}\n    <p>x</p>\n    {/* docs:end b */}\n  </div>\n);\n// docs:end a\n" +
+      "function f() {\n  /* docs:start c */\n  return 1;\n  /* docs:end c */\n}\n";
+    assert.deepEqual(errors(text), []);
   });
 
   it("reports line numbers", () => {
