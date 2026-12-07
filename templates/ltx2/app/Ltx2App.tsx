@@ -189,7 +189,7 @@ function Workspace() {
     if (refusal)
       setNotice({
         kind: "error",
-        text: `${refusal.command} refused: ${refusal.reason}`,
+        text: `${refusal.command} ${refusal.byModel ? "refused" : "failed"}: ${refusal.reason}`,
       });
   }, [refusal]);
   useLtx2GenerationFailed((msg) =>

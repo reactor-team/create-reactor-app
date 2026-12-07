@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useReactor, type ReactorError } from "@reactor-team/js-sdk";
-import { belongsTo, GENERIC_REFUSAL, refusalOf, type Refusal } from "./refusal";
+import { belongsTo, GENERIC_REFUSAL, isModelRefusal, refusalOf, type Refusal } from "./refusal";
 
 // How this app learns that the model refused a command.
 //
@@ -34,7 +34,9 @@ import { belongsTo, GENERIC_REFUSAL, refusalOf, type Refusal } from "./refusal";
 //
 // A refusal is not a connection problem. The SDK's `lastError` mirrors every
 // `error` event, refusals included, so the connection status reads
-// `useSessionError()` instead, which skips command failures.
+// `useSessionError()` instead. It skips the model's refusals but keeps a send
+// the SDK itself failed (`INVALID_STATE`, a timeout). `run()` reports that one
+// too, with `byModel: false`, so the app labels it a failure, not a refusal.
 
 export type { Refusal } from "./refusal";
 
@@ -71,8 +73,10 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       { expectsReply = true }: RunOptions = {}
     ): Promise<Outcome<T>> => {
       // Two concurrent calls of the same command can swap reasons, because
-      // the `error` event is not tied to a call. This app sends them one at
-      // a time.
+      // the `error` event is not tied to a call. This assumes a caller does
+      // not send a command again while its earlier call is in flight; one
+      // that sends often (a pointer window every frame) skips a send while
+      // one is pending.
       let failure: ReactorError | undefined;
       const onError = (error: ReactorError) => {
         if (belongsTo(command, error)) failure = error;
@@ -88,7 +92,12 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       if (failure || (expectsReply && reply === undefined)) {
         const refused = failure
           ? refusalOf(command, failure)
-          : { command, code: "refused", reason: GENERIC_REFUSAL };
+          : {
+              command,
+              code: "refused",
+              reason: GENERIC_REFUSAL,
+              byModel: true,
+            };
         setRefusal(refused);
         return { ok: false, refusal: refused };
       }
@@ -116,15 +125,16 @@ export function useCommand(): CommandValue {
   return value;
 }
 
-/** The latest failure that is not a command refusal: the token, the
- *  connection, the transport. */
+/** The latest failure that is not the model's refusal of a command: the
+ *  token, the connection, the transport, or a send the SDK itself failed
+ *  (`INVALID_STATE`, `ABORTED`, `MESSAGE_TOO_LARGE`, a timeout). */
 export function useSessionError(): ReactorError | undefined {
   const reactor = useReactor((s) => s.internal.reactor);
   const [error, setError] = useState<ReactorError | undefined>(undefined);
   useEffect(() => {
     setError(undefined);
     const onError = (next: ReactorError) => {
-      if (next.operation !== "sendCommand") setError(next);
+      if (!isModelRefusal(next)) setError(next);
     };
     reactor.on("error", onError);
     return () => reactor.off("error", onError);

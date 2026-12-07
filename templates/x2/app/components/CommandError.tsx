@@ -17,7 +17,8 @@ export function CommandError() {
     >
       <div className="flex items-start justify-between gap-2">
         <span className={cn(EYEBROW, "text-red-500")}>
-          {refusal.command} refused · {refusal.code}
+          {refusal.command} {refusal.byModel ? "refused" : "failed"} ·{" "}
+          {refusal.code}
         </span>
         <button
           type="button"

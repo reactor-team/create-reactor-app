@@ -78,7 +78,7 @@ export function SavedClipsProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         toast(
           error instanceof ReactorError
-            ? `Could not save: ${error.message}`
+            ? `Could not save: ${error.code}: ${error.message}`
             : "Could not save the clip. Try again once something has played.",
         );
       } finally {

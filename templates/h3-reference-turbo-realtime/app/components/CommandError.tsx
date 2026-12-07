@@ -24,7 +24,7 @@ export function CommandError() {
   useH3StateUpdate(() => setFailed(null));
 
   const note = refusal
-    ? { label: `${refusal.command} refused`, reason: refusal.reason }
+    ? { label: `${refusal.command} ${refusal.byModel ? "refused" : "failed"}`, reason: refusal.reason }
     : failed
       ? { label: "Clip failed to build", reason: failed }
       : null;
