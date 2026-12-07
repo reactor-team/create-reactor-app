@@ -419,13 +419,13 @@ Render only the short `title` as the button label, `line-clamp-2` over the dim `
 
 Recording is base-SDK and model-agnostic — the same `SnapClip.tsx` ships across every example. `requestClip(seconds)` asks for the trailing N seconds, `<ClipPlayer>` previews it, `<ClipDownloadButton>` saves an MP4.
 
-This is the **one place** in the app where importing from `@reactor-team/js-sdk` directly is idiomatic rather than a smell. The typed package carries `requestClip` and `downloadClipAsFile` on its hook, but deliberately re-exports none of the components or `RecordingError`, because none of them depend on model identity. The rule for anything else you add: if it needs this model's events, messages, or commands, it comes from the typed package; if the same code would work against any model, the base SDK is fine.
+This is the **one place** in the app where importing from `@reactor-team/js-sdk` directly is idiomatic rather than a smell. The typed package carries `requestClip` and `downloadClipAsFile` on its hook, but deliberately re-exports none of the clip components, because none of them depend on model identity. The rule for anything else you add: if it needs this model's events, messages, or commands, it comes from the typed package; if the same code would work against any model, the base SDK is fine.
 
 The shape, in five parts:
 
 1. Gate on `status !== "ready"` and return `null`, so the panel self-hides with the session and needs no phase awareness — it sits at the bottom of the sidebar.
 2. Read `requestClip` off `useReactor((s) => s.requestClip)`. `useReactor` works inside the typed provider because that provider wraps `<ReactorProvider>` internally.
-3. Catch `RecordingError` and surface `code` / `reason` inline. Its typed reasons are `DISCONNECTED`, `RECORDER_DISABLED`, `INVALID_DURATION`, and `REQUEST_TIMEOUT`.
+3. Catch `ReactorError` (the error `requestClip` rejects with) and surface `code` / `message` inline. Codes you will see include `DISCONNECTED`, `RECORDER_DISABLED`, and `REQUEST_TIMEOUT`.
 4. Compose the modal from `<ClipPlayer>` and `<ClipDownloadButton>`, both of which take `onError` / `onSuccess`. They operate on a `Clip` value alone, so the modal survives a disconnect.
 5. No `getJwt` plumbing — the clip components inherit the resolver from the provider through React context. The exception is a portal rendered outside the provider subtree (a toast in `app/layout.tsx`), where you capture the resolver with `reactor.getJwtResolver()` at action time and thread it down.
 

@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   ClipDownloadButton,
   ClipPlayer,
-  RecordingError,
+  ReactorError,
   useReactor,
   type Clip,
 } from "@reactor-team/js-sdk";
@@ -23,8 +23,8 @@ export function SnapClip({ getJwt }: { getJwt: () => Promise<string> }) {
       setClip(await requestClip(10));
     } catch (cause) {
       setError(
-        cause instanceof RecordingError
-          ? `${cause.code}: ${cause.reason}`
+        cause instanceof ReactorError
+          ? `${cause.code}: ${cause.message}`
           : cause instanceof Error
             ? cause.message
             : "Capture failed."

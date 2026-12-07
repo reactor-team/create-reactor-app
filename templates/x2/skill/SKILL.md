@@ -282,7 +282,7 @@ The pattern, if you rebuild it:
 
 1. `useReactor((s) => s.requestClip)` — `requestClip`, `requestRecording`, and `downloadClipAsFile` are first-class store actions.
 2. Return `null` when `status !== "ready"` — same hide-on-disconnect contract as every live-only control.
-3. Catch `RecordingError` (typed reasons: `DISCONNECTED`, `RECORDER_DISABLED`, `INVALID_DURATION`, `REQUEST_TIMEOUT`) and surface it inline.
+3. Catch the `ReactorError` that `requestClip` rejects with (codes such as `DISCONNECTED`, `RECORDER_DISABLED`, `REQUEST_TIMEOUT`) and surface it inline.
 4. `<ClipPlayer>` + `<ClipDownloadButton>` auto-inherit the JWT resolver from the provider via context; no `getJwt` prop needed.
 5. `hls.js` is a direct dep: `<ClipPlayer>` plays HLS natively on Safari and dynamically imports `hls.js` on Chrome/Firefox/Edge.
 

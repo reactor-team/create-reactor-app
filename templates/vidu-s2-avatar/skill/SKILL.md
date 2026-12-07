@@ -337,8 +337,8 @@ recording from `@reactor-team/js-sdk` directly: recording is the same for
 every model, and the typed packages do not re-export it.
 
 - It returns `null` unless `status === "ready"`.
-- It calls `requestClip(seconds)` from the store and catches `RecordingError`
-  (`DISCONNECTED`, `RECORDER_DISABLED`, `INVALID_DURATION`, `REQUEST_TIMEOUT`).
+- It calls `requestClip(seconds)` from the store and catches the `ReactorError`
+  it rejects with (codes such as `DISCONNECTED`, `RECORDER_DISABLED`, `REQUEST_TIMEOUT`).
 - The modal renders `<ClipPlayer>` and `<ClipDownloadButton>`, which inherit
   the token resolver from the provider. The SDK's components keep working on
   a `Clip` value after a disconnect, but `SnapClip` itself returns `null` off

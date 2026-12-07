@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   ClipDownloadButton,
   ClipPlayer,
-  RecordingError,
+  ReactorError,
   useReactor,
   type Clip,
 } from "@reactor-team/js-sdk";
@@ -20,7 +20,7 @@ import { Button, cn, EYEBROW, Icon, PANEL, Panel } from "./ui";
 // Recording is a base-SDK feature: it works the same way for every
 // model with recording enabled. The typed model packages re-export
 // `requestClip` and `downloadClipAsFile`, but not the clip UI
-// (`ClipPlayer`, `ClipDownloadButton`, `RecordingError`), so this panel
+// (`ClipPlayer`, `ClipDownloadButton`), so this panel
 // imports from @reactor-team/js-sdk directly and stays model-agnostic.
 // Drop the file in unchanged when you scaffold a new model example.
 //
@@ -76,8 +76,8 @@ export function SnapClip({
       setClip(c);
     } catch (e) {
       setError(
-        e instanceof RecordingError
-          ? `${e.code}: ${e.reason}`
+        e instanceof ReactorError
+          ? `${e.code}: ${e.message}`
           : e instanceof Error
             ? e.message
             : String(e),

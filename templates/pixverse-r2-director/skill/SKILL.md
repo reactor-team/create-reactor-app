@@ -142,7 +142,7 @@ Design tokens come from `@reactor-team/ui/styles.css` through the `@theme` alias
 
 ## Capturing clips
 
-`SavedClips.tsx` is the one place the app uses the base `@reactor-team/js-sdk` directly: `requestClip(seconds)` and `requestRecording()` from `useReactor`, and `<ClipPlayer>` / `<ClipDownloadButton>` for playback and download. A `RecordingError` (`RECORDER_DISABLED`, `DISCONNECTED`, `INVALID_DURATION`, `REQUEST_TIMEOUT`) becomes a toast. Capture only works when recording is enabled for the model's deployment; a `RECORDER_DISABLED` reply is a deployment setting, not a bug in this code. Clip URLs are short-lived: saved clips live in memory for the page visit and are not shareable artifacts.
+`SavedClips.tsx` is the one place the app uses the base `@reactor-team/js-sdk` directly: `requestClip(seconds)` and `requestRecording()` from `useReactor`, and `<ClipPlayer>` / `<ClipDownloadButton>` for playback and download. A failed capture rejects with a `ReactorError` (codes such as `RECORDER_DISABLED`, `DISCONNECTED`, `REQUEST_TIMEOUT`), which becomes a toast. Capture only works when recording is enabled for the model's deployment; a `RECORDER_DISABLED` reply is a deployment setting, not a bug in this code. Clip URLs are short-lived: saved clips live in memory for the page visit and are not shareable artifacts.
 
 ## Common mistakes when extending
 

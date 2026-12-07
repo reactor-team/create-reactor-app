@@ -352,7 +352,7 @@ The default rule still applies: do everything via `@reactor-models/lingbot-world
 import {
   ClipDownloadButton,
   ClipPlayer,
-  RecordingError,
+  ReactorError,
   useReactor,
   type Clip,
 } from "@reactor-team/js-sdk";
@@ -364,7 +364,7 @@ When you scaffold a new component, ask: "Does this depend on LingBot-World-2-spe
 
 1. **Destructure the recording action off the store.** `useReactor((s) => s.requestClip)` — `requestClip`, `requestRecording`, and `downloadClipAsFile` are first-class store actions.
 2. **Gate on connection status.** Return `null` when `status !== "ready"`, so the panel disappears on disconnect like every other live-only control.
-3. **Catch `RecordingError`.** Typed reasons: `DISCONNECTED`, `RECORDER_DISABLED`, `INVALID_DURATION`, `REQUEST_TIMEOUT`. Surface them inline.
+3. **Catch `ReactorError`.** `requestClip` rejects with one, with a `code` such as `DISCONNECTED`, `RECORDER_DISABLED`, or `REQUEST_TIMEOUT`. Surface `code` and `message` inline.
 4. **Compose `<ClipPlayer>` + `<ClipDownloadButton>` in a modal**, routing their `onError` / `onSuccess` callbacks into the same inline error line.
 5. **No auth plumbing.** Both clip components inherit the resolver from `<LingbotWorld2Provider jwtToken={…}>` via React context. The one case where you'd pass it explicitly is a portal rendered _outside_ the provider subtree (e.g. a Sonner toast in `app/layout.tsx`) — capture `reactor.getJwtResolver()` inside the provider at action time and thread it down as a prop.
 

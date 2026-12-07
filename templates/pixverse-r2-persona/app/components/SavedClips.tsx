@@ -3,7 +3,7 @@
 import {
   ClipDownloadButton,
   ClipPlayer,
-  RecordingError,
+  ReactorError,
   useReactor,
   type Clip,
 } from "@reactor-team/js-sdk";
@@ -77,8 +77,8 @@ export function SavedClipsProvider({ children }: { children: ReactNode }) {
         toast("Saved. Open Saved clips to watch or download it.", "info");
       } catch (error) {
         toast(
-          error instanceof RecordingError
-            ? `Could not save: ${error.reason}`
+          error instanceof ReactorError
+            ? `Could not save: ${error.message}`
             : "Could not save the clip. Try again once something has played.",
         );
       } finally {
