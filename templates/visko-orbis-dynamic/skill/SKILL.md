@@ -152,13 +152,14 @@ Fields you'll actually read:
 | `started`                  | True once `start()` succeeded. Stays true through pause. Cleared by `reset()`. **The phase switch.**                    |
 | `running`                  | True while actively producing frames. Equal to `started && !paused`.                                                    |
 | `paused`                   | True after `pause()`, false after `resume()`.                                                                           |
-| `current_prompt`           | The prompt driving generation, `null` before start. **Match against the scene library** to drive the steering UI.       |
 | `current_chunk`            | Progress counter since reset / connect.                                                                                 |
 | `has_image` / `has_prompt` | Whether the session has a reference image / prompt yet. (Note: `has_image`, not helios's `image_set`.)                  |
 | `available_resolutions`    | The deployment's offered delivery tiers (e.g. `["1080p","2k","4k"]`). **Render the picker from this, never hard-code.** |
 | `resolution`               | The delivery resolution the next `start` will use (fixed for a running generation).                                     |
 | `audio_enabled`            | Whether the next `start` will generate sound (fixed for a running generation).                                          |
 | `seed`                     | The session's current seed field. The seed actually driving a running run was captured at `start`.                      |
+
+The snapshot does not carry the prompt text. To show or match the active prompt, read `preferredPrompt(null)` from `app/lib/visko.ts`: `sendSetPrompt` pins the user's own words there when the model accepts them.
 
 ### Clear the snapshot on disconnect
 
@@ -177,8 +178,6 @@ Three lines, no abstraction.
 The generated types are conservative — several fields are typed wider than the values you'll actually see (e.g. `string | null`, plus `unknown`-ish fields on some surfaces). Coerce at the render boundary:
 
 ```tsx
-const prompt =
-  typeof snapshot.current_prompt === "string" ? snapshot.current_prompt : "";
 const res =
   typeof snapshot.resolution === "string" && snapshot.resolution
     ? snapshot.resolution
@@ -306,13 +305,11 @@ Prefer the specific `image_accepted` ack over `conditions_ready` — the latter 
 
 Once `started === true`, calling `setPrompt({ prompt })` is a **morph on the next chunk boundary** (~1.8 s) — no restart, no `start()` again, no cut. The scene continues from where it was.
 
-`EvolveScene` is the canonical pattern: match `snapshot.current_prompt` against the scene library (which tracks `initial` + every `evolution`), render that scene's evolutions as click handlers that call `setPrompt` directly, plus a free-form morph box for prompts we don't recognise:
+`EvolveScene` is the canonical pattern: match the last accepted prompt (`preferredPrompt(null)`, since the snapshot does not carry the prompt) against the scene library (which tracks `initial` + every `evolution`), render that scene's evolutions as click handlers that send `set_prompt` through `sendSetPrompt`, plus a free-form morph box for prompts we don't recognise:
 
 ```tsx
-const current =
-  typeof snapshot.current_prompt === "string" ? snapshot.current_prompt : "";
-const scene = findSceneForPrompt(current);
-// … scene.evolutions.map(e => <button onClick={() => setPrompt({ prompt: e.text })}>{e.title}</button>)
+const scene = findSceneForPrompt(preferredPrompt(null));
+// … scene.evolutions.map(e => <button onClick={() => run("set_prompt", () => sendSetPrompt(s, e.text))}>{e.title}</button>)
 ```
 
 **No `start()` in the click handler.** We're already generating; we're just swapping the prompt. The snapshot updates on the next chunk, the active evolution highlights, and the model morphs smoothly. Any new control that mutates the live scene follows the same rule — call the typed method, don't touch `start()`.
@@ -327,7 +324,7 @@ One typed subscription hook per message:
 | `useViskoOrbisDynamicImageAccepted(handler)`                                                      | An upload decoded. **The gate for the I2V launch chain** (above), or an "image ready ✓" toast on `setImage`-only flows.                                                |
 | `useViskoOrbisDynamicPromptAccepted(handler)`                                                     | A prompt was accepted. Toast notifications.                                                                                                                            |
 | `useViskoOrbisDynamicChunkComplete(handler)`                                                      | One chunk finished. Progress sounds / telemetry. Its `frames_emitted: 0` on chunk 1 is EXPECTED (SR priming) — don't treat as error.                                   |
-| `useViskoOrbisDynamicGenerationStarted(handler)`                                                  | A run began (fires before first frames — the `priming` overlay reads this). Also carries `fps`, `width`, `height`, `resolution`, `audio_enabled`, `image_conditioned`. |
+| `useViskoOrbisDynamicGenerationStarted(handler)`                                                  | A run began (fires before first frames — the `priming` overlay reads this). Also carries `fps`, `max_chunks`, `resolution`, `audio_enabled`, `image_conditioned`. |
 | `useViskoOrbisDynamicGenerationComplete(handler)`                                                 | The run hit `max_chunks` and returned to WAITING. `NowPlaying` uses it for the "Run finished" CTA.                                                                     |
 | `useViskoOrbisDynamicGenerationPaused/Resumed/Reset`                                              | Lifecycle transitions. One-shot reactions (toasts); **don't aggregate into your own state** — read the snapshot.                                                       |
 | `useViskoOrbisDynamicResolutionAccepted/AudioEnabledAccepted/AudioPromptAccepted/ConditionsReady` | Per-command acks. Mostly informational; the snapshot already reflects the committed value.                                                                             |
@@ -384,7 +381,7 @@ The library feeds three surfaces:
 
 - `PromptComposer` reads `TEXT_SCENES` → renders `initial` of each as a clickable card (text-to-video, no image needed).
 - `ImageStarter` reads `IMAGE_SCENES` → renders thumbnails and ships the image bytes from `/public/images/` (image-to-video).
-- `EvolveScene` calls `findSceneForPrompt(snapshot.current_prompt)` → renders that scene's `evolutions` as one-click morphs.
+- `EvolveScene` calls `findSceneForPrompt(preferredPrompt(null))` → renders that scene's `evolutions` as one-click morphs.
 
 **Adding a new scene = one entry in `SCENES`.** No component changes. If it has an `imageUrl`, drop 16:9 bytes into `public/images/`.
 
