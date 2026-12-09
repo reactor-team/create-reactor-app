@@ -380,10 +380,13 @@ command clears it. Three rules it encodes:
   failure, refusals included, so `StatusBadge` reads `useSessionError()`, which
   skips them. Never show a refusal as a lost session.
 
-Do not listen for the `command_error` broadcast to learn about refusals
-(`useHeliosCommandError`): the typed package still exports the hook, but the call
-is where the refusal belongs, and the broadcast reaches every client in the
-session.
+Helios refuses most commands by broadcasting `command_error` and then
+finishing the command, so the call resolves as if it succeeded and no failure
+arrives on it. `start` without a prompt resolves `undefined`, exactly as an
+accepted `start` does. So `run()` also watches for a `command_error` naming its
+command while the call is in flight, and `CommandProvider` shows any other
+`command_error`. Keep both paths: the call for a release that fails the call,
+the message for this one. The broadcast reaches every client in the session.
 
 ## Receiving messages — the typed hooks
 

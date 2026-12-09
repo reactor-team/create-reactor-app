@@ -82,3 +82,28 @@ export function belongsTo(command: string, failure: CommandFailure): boolean {
   const match = COMMAND_FAILURE.exec(failure.message);
   return !match || match[1] === command;
 }
+
+/** A model message, as the SDK's `message` event delivers it. */
+export type ModelMessage = { type: string; data: unknown };
+
+/** The refusal a `command_error` message reports, or null for any other
+ *  message. This model refuses a command by sending `command_error` and then
+ *  finishing the command, so the call itself succeeds: the message is the
+ *  only place the refusal shows. */
+export function refusalFromMessage(message: ModelMessage): Refusal | null {
+  if (message.type !== "command_error") return null;
+  const data = message.data as
+    | { command?: unknown; code?: unknown; reason?: unknown }
+    | null
+    | undefined;
+  if (!data || typeof data.command !== "string") return null;
+  return {
+    command: data.command,
+    code: typeof data.code === "string" && data.code ? data.code : "refused",
+    reason:
+      typeof data.reason === "string" && data.reason
+        ? data.reason
+        : GENERIC_REFUSAL,
+    byModel: true,
+  };
+}

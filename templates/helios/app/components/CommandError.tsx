@@ -5,7 +5,7 @@ import { useCommand } from "../lib/command";
 // The latest refused command and the model's reason — for example,
 // `start` before any prompt has been set. Every command in this app goes
 // through `run()` (lib/command.tsx), which reads the refusal off the call
-// that was refused. Without this component those failures are silent: the
+// or off the `command_error` Helios broadcasts for it. Without this component those failures are silent: the
 // user clicks a button and nothing happens.
 //
 // The next command that succeeds clears it.

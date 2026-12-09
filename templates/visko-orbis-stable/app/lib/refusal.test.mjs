@@ -5,6 +5,7 @@ import {
   GENERIC_REFUSAL,
   isModelRefusal,
   refusalOf,
+  refusalFromMessage,
 } from "./refusal.ts";
 
 // The message the SDK builds for a command the model refused.
@@ -144,4 +145,36 @@ test("a model's refusal is told apart from a send the SDK failed itself", () => 
     isModelRefusal({ ...refused("enqueue", "queue_full", "Full."), operation: "connect" }),
     false
   );
+});
+
+test("a command_error message yields its command, code and reason", () => {
+  assert.deepEqual(
+    refusalFromMessage({
+      type: "command_error",
+      data: {
+        command: "start",
+        code: "NOT_LIVE",
+        reason: "No prompt set. Call set_prompt first.",
+      },
+    }),
+    {
+      command: "start",
+      code: "NOT_LIVE",
+      reason: "No prompt set. Call set_prompt first.",
+      byModel: true,
+    },
+  );
+});
+
+test("a command_error message without a code or reason still reads as a refusal", () => {
+  assert.deepEqual(
+    refusalFromMessage({ type: "command_error", data: { command: "start" } }),
+    { command: "start", code: "refused", reason: GENERIC_REFUSAL, byModel: true },
+  );
+});
+
+test("other messages, and a command_error with no command, are not refusals", () => {
+  assert.equal(refusalFromMessage({ type: "state", data: { command: "start" } }), null);
+  assert.equal(refusalFromMessage({ type: "command_error", data: {} }), null);
+  assert.equal(refusalFromMessage({ type: "command_error", data: null }), null);
 });

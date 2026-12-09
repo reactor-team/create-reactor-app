@@ -12,8 +12,10 @@ import {
 // Two kinds of failure land here.
 //
 // A refused command: the model said no to a command this page sent. It is
-// read off that command's own call (`run()` in lib/command.tsx), never off a
-// broadcast, and it carries the model's stable `code` and its reason.
+// read by `run()` in lib/command.tsx, from the call or from the
+// `command_error` the model broadcasts while the call is in flight (this
+// model refuses that way, and the call itself succeeds). It carries the
+// model's stable `code` and its reason.
 //
 // A failure after the model accepted the command: the edit could not start
 // or broke later, or a switch the editor could not apply. No call is waiting

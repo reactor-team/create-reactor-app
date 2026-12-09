@@ -203,8 +203,12 @@ command in this app goes through `run()` in
 [`app/lib/command.tsx`](../app/lib/command.tsx), which collects that failure
 for the span of one call and returns either the reply or the refusal, and
 [`CommandError`](../app/components/CommandError.tsx) renders it. Branch on
-`code` (stable). The model also broadcasts `command_error` to every client in
-the session; do not learn about your own refusal from it.
+`code` (stable). This model refuses by broadcasting `command_error` and then
+finishing the command, so the call resolves as if it succeeded and no failure
+arrives on it (`say` outside a call resolves `undefined`, like an accepted
+one). `run()` therefore also takes a `command_error` naming its command while
+the call is in flight, and `CommandProvider` shows any other one. Keep both
+paths. The broadcast reaches every client in the session.
 
 A failure after the model accepted a command (the avatar could not be built,
 or a live call broke) has no call waiting for it. The phase moves to `failed`,

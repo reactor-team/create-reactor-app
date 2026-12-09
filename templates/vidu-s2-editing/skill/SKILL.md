@@ -60,7 +60,7 @@ exception in `pnpm-workspace.yaml` only when a newly reviewed release needs it.
 | --- | --- | --- |
 | Connection | Stop closes the current session; Start opens a new one | `status`, `connect()`, `disconnect()` |
 | Commands | `start_edit`, `switch_reference`, `end_edit`, `get_state` | The typed methods on `useViduS2Editing()` |
-| Messages | `session_state` (the snapshot), `command_error`, plus the replies below | `useViduS2EditingSessionState` (this app does not listen to `command_error`; see below) |
+| Messages | `session_state` (the snapshot), `command_error`, plus the replies below | `useViduS2EditingSessionState`; `command_error` through `run()` (see below) |
 | Tracks | In: `camera`. Out: `main_video` (no audio) | `publish("camera", track)`, `<ViduS2EditingMainVideoView>` |
 
 ## The UI phase model
@@ -128,9 +128,13 @@ goes through `run()` in [`app/lib/command.tsx`](../app/lib/command.tsx), which
 collects that failure for the span of one call and returns either the reply
 or the refusal, and [`CommandError`](../app/components/CommandError.tsx)
 renders it. Branch on `code`. `INVALID_INPUT` covers a missing, doubled,
-non-image, over-10-MB, or non-http(s) reference. The model also broadcasts
-`command_error` to every client in the session; do not learn about your own
-refusal from it.
+non-image, over-10-MB, or non-http(s) reference. This model refuses by
+broadcasting `command_error` and then finishing the command, so the call
+resolves as if it succeeded and no failure arrives on it (`switch_reference`
+outside a live edit resolves `undefined`). `run()` therefore also takes a
+`command_error` naming its command while the call is in flight, and
+`CommandProvider` shows any other one. Keep both paths. The broadcast reaches
+every client in the session.
 
 A failure after the model accepted a command has no call waiting for it, so
 read it from the snapshot's `last_error`: a failed edit moves the phase to
