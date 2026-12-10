@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Header } from "@/components/Header";
 import { SnapClip } from "@/components/SnapClip";
 import { LingbotWorldController } from "@/components/lingbot-world-2/LingbotWorldController";
-import { CommandProvider } from "@/app/lib/command";
+import { CommandProvider, useCommand } from "@/app/lib/command";
 
 // Reactor Platform the SDK connects to. Override with
 // NEXT_PUBLIC_REACTOR_API_URL in .env.local if you need a different one.
@@ -73,6 +73,8 @@ async function fetchToken(): Promise<string> {
 
 function StatusBar() {
   const { status, connect, disconnect, reset } = useLingbotWorld2();
+  // Through `run()`, so a refused Reset shows in the controller's toast.
+  const { run } = useCommand();
 
   const dotColor =
     status === "ready"
@@ -137,7 +139,7 @@ function StatusBar() {
           <Button
             size="xs"
             variant="secondary"
-            onClick={() => reset()}
+            onClick={() => void run("reset", () => reset())}
             className="h-7 px-3 font-mono text-xs bg-red-500/15 border-red-500/20 hover:bg-red-500/25 text-red-400"
           >
             Reset

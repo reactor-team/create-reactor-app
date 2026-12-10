@@ -429,8 +429,9 @@ export function LingbotWorldController({ className }: { className?: string }) {
   // `pause`/`resume`/`reset` → `generation_*`); the rest resolve `undefined`
   // once the model's handler has run. None of them reject: a refused
   // command resolves `undefined` too, and the model's code and reason come
-  // back on that same call. Every command goes through `send()` below,
-  // which reads the refusal off the call (app/lib/command.tsx) and toasts it.
+  // back on that same call. Every command goes through `run()`
+  // (app/lib/command.tsx), which reads the refusal off the call; the toast
+  // below shows the latest one, whichever component sent the command.
   const lw2 = useLingbotWorld2();
   const { status, uploadFile } = lw2;
 
@@ -459,25 +460,18 @@ export function LingbotWorldController({ className }: { className?: string }) {
   const [tspSize, setTspSize] = useState<number | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
-  // Send one command and toast its refusal. `run()` collects the SDK's
-  // `error` event for the span of this call, so the toast names the command
-  // that was refused and the model's reason (`start` → `no_prompt`). Pass
-  // `expectsReply: false` for a command whose schema declares no reply.
-  const { run } = useCommand();
-  const send = useCallback(
-    async <T,>(
-      command: string,
-      call: () => Promise<T | undefined>,
-      options?: { expectsReply?: boolean },
-    ) => {
-      const outcome = await run(command, call, options);
-      if (!outcome.ok) {
-        setErrorToast(`${outcome.refusal.command}: ${outcome.refusal.reason}`);
-      }
-      return outcome;
-    },
-    [run],
-  );
+  // Send one command. `run()` collects the SDK's `error` event for the span
+  // of this call, so a refusal names the command and the model's reason
+  // (`start` → `no_prompt`). Pass `expectsReply: false` for a command whose
+  // schema declares no reply.
+  const { run, refusal } = useCommand();
+  const send = run;
+
+  // Toast every refusal the provider records, including one from a command
+  // sent outside this component (the status bar's Reset).
+  useEffect(() => {
+    if (refusal) setErrorToast(`${refusal.command}: ${refusal.reason}`);
+  }, [refusal]);
 
   const [moveL, setMoveL] = useState<MoveL>("idle");
   const [moveLat, setMoveLat] = useState<MoveLat>("idle");
