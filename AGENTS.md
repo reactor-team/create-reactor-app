@@ -89,11 +89,37 @@ before adding a folder. The rules that matter most often:
 - **Templates keep their own design system.** Copies of a shared component are
   expected to differ in styling; they must not differ in behaviour.
 
+## Docs regions
+
+The tutorials on docs.reactor.inc copy code out of the templates. The docs find
+each sample by file and region name, between two marker lines written in the
+file's own comment style:
+
+```tsx
+// docs:start token-route
+export async function POST() { ... }
+// docs:end token-route
+```
+
+In JSX children, where `//` is text, write `{/* docs:start name */}` and
+`{/* docs:end name */}`. In `.py`, `.sh`, `.toml` and `.yml` files, use `#`.
+
+- **A region name is a contract with the docs.** Renaming, deleting or moving a
+  region to another file breaks the docs page that reads it. Change one only
+  together with that page, and say so in the PR.
+- **Editing the code inside a region is fine.** The docs pick up the change
+  the next time they move to a newer release.
+- The docs read the templates at a released tag, so a broken region shows up
+  only after a release. `pnpm check:docs-regions` checks the markers, and
+  `pnpm test:scripts` runs its tests. Both run in CI. The check cannot tell
+  that a region was deleted or renamed: a clean pair of changes passes.
+
 ## Verifying a change
 
 ```bash
 # the CLI
 pnpm install && pnpm build && pnpm test && pnpm format:check
+pnpm test:scripts && pnpm check:docs-regions
 
 # a template (tsc --noEmit runs inside next build)
 cd templates/<model> && pnpm install && pnpm build

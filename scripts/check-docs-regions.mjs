@@ -34,7 +34,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, relative } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -67,7 +67,9 @@ export const COMMENT_STYLES = {
   ".html": [BLOCK_HTML],
 };
 
+// Files that describe the markers rather than mark a region.
 const SELF = new Set([
+  "AGENTS.md",
   "scripts/check-docs-regions.mjs",
   "scripts/check-docs-regions.test.mjs",
 ]);
@@ -226,9 +228,12 @@ function trackedFiles() {
   return [...new Set(out.toString().split("\0").filter(Boolean))].sort();
 }
 
-export function main(argv) {
-  const paths = argv.length
-    ? argv.map((p) => relative(ROOT, join(process.cwd(), p)))
+export function main(argv, cwd = process.cwd()) {
+  // A file named on the command line must be read. A file from the default
+  // listing may have been deleted since `git ls-files` ran, so skip it.
+  const explicit = argv.length > 0;
+  const paths = explicit
+    ? argv.map((p) => relative(ROOT, resolve(cwd, p)))
     : trackedFiles();
   const errors = [];
   let regions = 0;
@@ -237,9 +242,13 @@ export function main(argv) {
     const file = join(ROOT, rel);
     let text;
     try {
-      if (!statSync(file).isFile()) continue;
+      if (!statSync(file).isFile()) {
+        if (explicit) errors.push(`${rel}: not a file`);
+        continue;
+      }
       text = readFileSync(file, "utf8");
     } catch {
+      if (explicit) errors.push(`${rel}: cannot read file`);
       continue;
     }
     if (text.includes("\0") || !text.includes("docs:")) continue;

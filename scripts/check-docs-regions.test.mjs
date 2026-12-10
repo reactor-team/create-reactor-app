@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { dirname, join } from "node:path";
+import { describe, it, mock } from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { checkText } from "./check-docs-regions.mjs";
+import { checkText, main } from "./check-docs-regions.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const TSX = "templates/helios/app/HeliosApp.tsx";
 
@@ -169,5 +173,63 @@ describe("broken regions", () => {
   it("reports line numbers", () => {
     const [first] = errors("x\ny\n// docs:start a\n");
     assert.ok(first.startsWith(`${TSX}:3:`), first);
+  });
+});
+
+describe("main", () => {
+  // Runs main() with console output captured; returns its exit code and lines.
+  function run(argv, cwd) {
+    const out = [];
+    const log = mock.method(console, "log", (line) => out.push(line));
+    const error = mock.method(console, "error", (line) => out.push(line));
+    try {
+      return { code: main(argv, cwd), out };
+    } finally {
+      log.mock.restore();
+      error.mock.restore();
+    }
+  }
+
+  const MARKED = "templates/helios/app/components/CommandError.tsx";
+
+  it("checks a file given by an absolute path", () => {
+    const { code, out } = run([join(ROOT, MARKED)], "/");
+    assert.equal(code, 0, out.join("\n"));
+    assert.match(out.at(-1), /^docs regions: [1-9]\d* region\(s\)/);
+  });
+
+  it("resolves a relative path against the working directory", () => {
+    const { code, out } = run(
+      ["components/CommandError.tsx"],
+      join(ROOT, "templates/helios/app")
+    );
+    assert.equal(code, 0, out.join("\n"));
+    assert.match(out.at(-1), /^docs regions: [1-9]\d* region\(s\)/);
+  });
+
+  it("fails on a named file that does not exist", () => {
+    const { code, out } = run(["templates/helios/app/Nope.tsx"], ROOT);
+    assert.equal(code, 1);
+    assert.ok(
+      out.includes("templates/helios/app/Nope.tsx: cannot read file"),
+      out.join("\n")
+    );
+  });
+
+  it("fails on a named directory", () => {
+    const { code, out } = run(["templates/helios"], ROOT);
+    assert.equal(code, 1);
+    assert.ok(out.includes("templates/helios: not a file"), out.join("\n"));
+  });
+
+  it("skips AGENTS.md, which shows the markers as examples", () => {
+    const { code, out } = run(["AGENTS.md"], ROOT);
+    assert.equal(code, 0, out.join("\n"));
+    assert.equal(out.at(-1), "docs regions: 0 region(s), all well formed");
+  });
+
+  it("passes on every file git lists", () => {
+    const { code, out } = run([], ROOT);
+    assert.equal(code, 0, out.join("\n"));
   });
 });
