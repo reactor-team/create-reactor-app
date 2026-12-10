@@ -8,6 +8,7 @@ import {
   sendSetSeed,
   type StateMessage,
 } from "../lib/visko";
+import { useCommand } from "../lib/command";
 
 // Setup-phase panel: the per-run knobs that are read once when `start`
 // fires and SURVIVE `reset` — resolution and seed.
@@ -28,6 +29,7 @@ import {
 // mid-run does nothing until `reset` + a new `start`.
 export function SessionOptions() {
   const s = useViskoOrbisStable();
+  const { run } = useCommand();
   const status = s.status;
   const [snapshot, setSnapshot] = useState<StateMessage | null>(null);
   const [seedText, setSeedText] = useState("");
@@ -98,7 +100,9 @@ export function SessionOptions() {
               return (
                 <button
                   key={r}
-                  onClick={() => sendSetResolution(s, r)}
+                  onClick={() =>
+                    void run("set_resolution", () => sendSetResolution(s, r))
+                  }
                   className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
                     active
                       ? "border-brand bg-zinc-900 text-brand"
@@ -126,7 +130,11 @@ export function SessionOptions() {
         />
         <button
           disabled={!ready || !seedText.trim()}
-          onClick={() => sendSetSeed(s, parseInt(seedText, 10))}
+          onClick={() =>
+            void run("set_seed", () => sendSetSeed(s, parseInt(seedText, 10)), {
+              expectsReply: false,
+            })
+          }
           className="shrink-0 rounded-md border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
         >
           Set

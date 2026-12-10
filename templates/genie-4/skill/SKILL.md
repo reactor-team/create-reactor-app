@@ -198,7 +198,7 @@ All five model commands are already used in the starter.
 ## Capturing clips
 
 `SnapClip` gates requests on ready status, calls generic `requestClip(10)`,
-catches `RecordingError`, and composes `ClipPlayer` with `ClipDownloadButton`.
+catches the `ReactorError` it rejects with, and composes `ClipPlayer` with `ClipDownloadButton`.
 Both receive the shared memoized `getJwt` resolver. The modal stays mounted
 after disconnect so a captured clip can still download. `hls.js` is a direct
 dependency for preview in browsers without native HLS. Player and download

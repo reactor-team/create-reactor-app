@@ -21,10 +21,10 @@ The frontend's job is to (a) start the generation, (b) keep the user steering it
 | -------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Connection** | The lifecycle of the model session (`disconnected → connecting → waiting → ready`) | `useHelios().status`, `.connect()`, `.disconnect()`                                                                            |
 | **Events**     | Things you send TO the model. Always async.                                        | `useHelios().setPrompt({...})`, `.setImage({...})`, `.setConditioning({...})`, `.start()`, `.pause()`, `.resume()`, `.reset()` |
-| **Messages**   | Things the model sends BACK to you — including the all-important `state` snapshot. | `useHeliosState((m) => …)`, `useHeliosCommandError`, `useHeliosImageAccepted`, etc.                                            |
+| **Messages**   | Things the model sends BACK to you — including the all-important `state` snapshot. | `useHeliosState((m) => …)`, `useHeliosChunkComplete`, `useHeliosImageAccepted`, etc.                                           |
 | **Tracks**     | The model's video output, rendered as a live `MediaStreamTrack`.                   | `<HeliosMainVideoView />`                                                                                                      |
 
-You almost never have to drop below this surface. If you find yourself reaching for `@reactor-team/js-sdk` directly, stop and re-read the typed hooks list — there's likely a typed hook you're missing. The one documented exception is the recording surface (see [Capturing clips](#capturing-clips) below), which is a base-SDK feature that the typed packages deliberately do not re-export.
+You almost never have to drop below this surface. If you find yourself reaching for `@reactor-team/js-sdk` directly, stop and re-read the typed hooks list — there's likely a typed hook you're missing. The documented exceptions are the recording surface (see [Capturing clips](#capturing-clips) below), which is a base-SDK feature that the typed packages deliberately do not re-export, and `app/lib/command.tsx`, which reads command refusals off the base SDK's `error` event (see [Refusals](#refusals-read-them-off-the-call)).
 
 ## The UI phase model
 
@@ -220,27 +220,33 @@ Every command Helios accepts has a typed wrapper on `useHelios()`. Await them: a
 command resolves when the model's handler has finished, and carries whatever that
 handler answered with.
 
-**None of them reject.** A refusal arrives as a broadcast `command_error` and
-resolves the call with `undefined`; so does a send that never completed, with the
-reason on `lastError`. So `try/catch` is not how you detect a failed command —
-checking the resolved value is.
+**None of them reject.** A refused command resolves `undefined`, and so does a
+send that never completed. So `try/catch` is not how you detect a failed command.
+Every command in this app goes through `run()` from `app/lib/command.tsx`, which
+reads the refusal off the call — see [Refusals](#refusals-read-them-off-the-call).
 
 ```tsx
 const { setPrompt, setImage, setConditioning, start, pause, resume, reset } =
   useHelios();
 
+const { run } = useCommand(); // app/lib/command.tsx
+
 // Text-to-video
-await setPrompt({ prompt: "A serene mountain lake at sunrise…" });
-await start();
+const prompt = await run("set_prompt", () =>
+  setPrompt({ prompt: "A serene mountain lake at sunrise…" }),
+);
+if (prompt.ok) await run("start", start, { expectsReply: false });
 
 // Image-to-video (curated scene with both pieces known up front)
-await setConditioning({ prompt: "A serene mountain lake…", image: ref });
-await start();
+const ready = await run("set_conditioning", () =>
+  setConditioning({ prompt: "A serene mountain lake…", image: ref }),
+);
+if (ready.ok) await run("start", start, { expectsReply: false });
 
 // Transport
-await pause();
-await resume();
-await reset();
+await run("pause", pause);
+await run("resume", resume);
+await run("reset", reset, { expectsReply: false });
 ```
 
 **`setConditioning`** commits a prompt and an image as one transaction. Prefer it over separate `setImage` + `setPrompt` calls whenever both pieces of conditioning are known at the same time — see the next section for why.
@@ -271,7 +277,7 @@ code reads the answer:
 | The model | Reaches you | Helios commands |
 | --- | --- | --- |
 | **answers** the command that asked | the awaited call's return value — and the **sending** connection's `message` event | `setPrompt`, `setImage`, `setConditioning`, `pause`, `resume`, `rewind`, `saveSnapshot`, `listSnapshots`, `schedulePrompt` |
-| **broadcasts** to every connection on the session | the subscription — `useHeliosState`, `useHeliosCommandError`, `useHeliosChunkComplete`, … | the `state` snapshot, `command_error`, per-chunk progress, `generation_started`, `rewind_failed` |
+| **broadcasts** to every connection on the session | the subscription — `useHeliosState`, `useHeliosChunkComplete`, … | the `state` snapshot, per-chunk progress, `generation_started`, `rewind_failed` |
 | answers with **nothing** | the await resolves `undefined`; nothing reaches the message event | `start`, `reset`, `setSeed`, `setSrScale`, `setImageStrength` |
 
 An answer is **addressed**: the runtime sends it to the one connection whose
@@ -317,8 +323,8 @@ await start();
 **`setConditioning` is still the better call when you know both pieces up front**,
 for a different reason than before. It is one message and one handler, so the
 model validates, decodes, and commits both as a single transaction: if
-anything fails (no prompt, no image, non-image MIME, undecodable bytes) it emits
-`command_error` and **mutates nothing**, leaving no partial state to recover from.
+anything fails (no prompt, no image, non-image MIME, undecodable bytes) the call
+is refused and the model **mutates nothing**, leaving no partial state to recover from.
 Two separate awaited commands can each succeed or fail on their own, which means a
 half-conditioned session is reachable.
 
@@ -327,9 +333,11 @@ async function startFromExample(scene) {
   const blob = await fetch(scene.imageUrl).then((r) => r.blob());
   const ref = await uploadFile(blob, { name: `${scene.id}.jpg` });
 
-  const ready = await setConditioning({ prompt: scene.initial.text, image: ref });
-  if (!ready) return; // refused; CommandError already says why
-  await start();
+  const ready = await run("set_conditioning", () =>
+    setConditioning({ prompt: scene.initial.text, image: ref }),
+  );
+  if (!ready.ok) return; // refused; CommandError already says why
+  await run("start", start, { expectsReply: false });
 }
 ```
 
@@ -339,25 +347,46 @@ genuine human gap between them — `uploadCustomImage` in `ImageStarter.tsx` sen
 only the image, because the prompt arrives later from `PromptComposer`; and
 `EvolveScene.tsx` sends only a prompt, because the model is already running.
 
-### Telling a refusal from a bodyless answer
+### Refusals: read them off the call
 
-`undefined` has two meanings: the send failed, or the handler completed and
-returned nothing. For a command that declares an answer, `undefined` means
-something went wrong — but to say *which*, compare `lastError` across the call
-rather than reading it bare, because it is a persistent record that success never
-clears:
+A refused command fails its own call: the await resolves `undefined`, and the
+SDK raises its `error` event with `operation: "sendCommand"`, the model's code,
+and a message of the form `command 'start' failed (<code>): <reason>`. Only the
+connection that sent the command is told. `run()` in `app/lib/command.tsx`
+collects that event for the span of one call and hands back either the reply or
+the refusal:
 
 ```tsx
-const before = lastError;
-const accepted = await setImage({ image: ref });
-if (!accepted) {
-  // lastError !== before → the send failed; otherwise the model refused
-  // and command_error carries the reason.
+const { run } = useCommand();
+const outcome = await run("set_image", () => setImage({ image: ref }));
+if (!outcome.ok) {
+  outcome.refusal.code; // the model's code
+  outcome.refusal.reason; // the model's reason, for the person using the app
 }
 ```
 
-For one-at-a-time UI commands that snapshot is reliable. A concurrent unrelated
-error during the await can still false-positive.
+`run()` also records the refusal for `<CommandError />`, and the next successful
+command clears it. Three rules it encodes:
+
+- `undefined` from a command that declares a reply (`setPrompt`, `setImage`,
+  `setConditioning`, `pause`, `resume`, `rewind`, `saveSnapshot`,
+  `listSnapshots`, `schedulePrompt`) with no failure attached is still a
+  refusal, shown as "The model refused this command." A model release that
+  reports refusals another way resolves like that.
+- `start`, `reset`, `setSeed`, `setSrScale`, and `setImageStrength` declare no
+  reply, so `undefined` is also success; pass `{ expectsReply: false }` and only
+  a failure counts.
+- A refusal is not a connection problem. The SDK's `lastError` holds every
+  failure, refusals included, so `StatusBadge` reads `useSessionError()`, which
+  skips them. Never show a refusal as a lost session.
+
+Helios refuses most commands by broadcasting `command_error` and then
+finishing the command, so the call resolves as if it succeeded and no failure
+arrives on it. `start` without a prompt resolves `undefined`, exactly as an
+accepted `start` does. So `run()` also watches for a `command_error` naming its
+command while the call is in flight, and `CommandProvider` shows any other
+`command_error`. Keep both paths: the call for a release that fails the call,
+the message for this one. The broadcast reaches every client in the session.
 
 ## Receiving messages — the typed hooks
 
@@ -371,7 +400,6 @@ hook to keep a second client in step:
 | Hook                                                              | Reaches                             | Purpose                                                                                                                                                            |
 | ----------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `useHeliosState(handler)`                                         | every connection                    | The state snapshot. **Use this; almost everything you need is here.**                                                                                              |
-| `useHeliosCommandError(handler)`                                  | every connection                    | A command was rejected (bad preconditions, bad input). Render this somewhere visible.                                                                              |
 | `useHeliosChunkComplete(handler)`                                 | every connection                    | One chunk finished generating. Useful for progress sounds, telemetry.                                                                                              |
 | `useHeliosGenerationStarted(handler)`                             | every connection                    | Generation began. Useful for a one-shot reaction, but **don't aggregate it into your own state** — read the snapshot instead.                                       |
 | `useHeliosRewindFailed(handler)`                                  | every connection                    | How `rewind` and `saveSnapshot` report failure — they broadcast this rather than answering with it.                                                                 |
@@ -382,33 +410,29 @@ hook to keep a second client in step:
 | `useHeliosRewindComplete`, `useHeliosSnapshotSaved`, `useHeliosSnapshotList` | the sender only          | Answers to `rewind`, `saveSnapshot`, `listSnapshots`. Read them off the awaited call; the hook only ever fires for a command this connection sent.                  |
 | `useHeliosMessage(handler)`                                       | both                                | Catch-all over the typed discriminated union. Useful for devtools / logging.                                                                                       |
 
-### Always surface `command_error`
+### Always surface refusals
 
-`app/components/CommandError.tsx` already does this. The pattern:
+`app/components/CommandError.tsx` renders the latest refusal that `run()`
+recorded:
 
 ```tsx
 "use client";
-import { useState } from "react";
-import { useHeliosCommandError, useHeliosState } from "@reactor-models/helios";
+import { useCommand } from "../lib/command";
 
 export function CommandError() {
-  const [err, setErr] = useState<{ command: string; reason: string } | null>(
-    null,
-  );
-  useHeliosCommandError((m) =>
-    setErr({ command: m.command, reason: m.reason }),
-  );
-  useHeliosState(() => setErr(null)); // any state update means the user moved on
-  if (!err) return null;
+  const { refusal, dismiss } = useCommand();
+  if (!refusal) return null;
   return (
     <div className="error">
-      {err.command} failed: {err.reason}
+      {refusal.command} {refusal.byModel ? "refused" : "failed"}: {refusal.reason}
+      <button onClick={dismiss}>✕</button>
     </div>
   );
 }
 ```
 
-When you add a new event method, this will surface its failures automatically — no changes needed.
+When you add a new command, send it through `run()` and this component shows its
+refusals — no changes needed here.
 
 ## Image-to-video flow
 
@@ -419,13 +443,16 @@ Two patterns live in `app/components/ImageStarter.tsx`, one per launch path:
 ```tsx
 const blob = await fetch(scene.imageUrl).then((r) => r.blob());
 const ref = await uploadFile(blob, { name: `${scene.id}.jpg` });
-await setConditioning({ prompt: scene.initial.text, image: ref });
-await start();
+const ready = await run("set_conditioning", () =>
+  setConditioning({ prompt: scene.initial.text, image: ref }),
+);
+if (!ready.ok) return;
+await run("start", start, { expectsReply: false });
 ```
 
 1. Get bytes (`fetch(url).then(r => r.blob())` for a curated image, or `e.target.files[0]` from `<input type="file">`).
 2. `await uploadFile(blob)` → returns a `FileRef`.
-3. `await setConditioning({ prompt, image: ref })` — atomic. The SDK lifts the `FileRef` out of the params into an `uploads` envelope automatically; you treat `image: ref` as a regular field. Both pieces of conditioning are validated, decoded, and committed as one transaction. On failure the model emits `command_error` and leaves state untouched.
+3. `await setConditioning({ prompt, image: ref })` — atomic. The SDK lifts the `FileRef` out of the params into an `uploads` envelope automatically; you treat `image: ref` as a regular field. Both pieces of conditioning are validated, decoded, and committed as one transaction. A refused call leaves state untouched, and the flow stops before `start`.
 4. `await start()`. Nothing to wait for beyond the previous await: `setConditioning` resolved only once the model had committed both pieces.
 
 ### Custom upload — user picks an image, types a prompt later
@@ -575,7 +602,7 @@ The default rule still applies: do everything via `@reactor-models/helios`. But 
 import {
   ClipDownloadButton,
   ClipPlayer,
-  RecordingError,
+  ReactorError,
   useReactor,
   type Clip,
 } from "@reactor-team/js-sdk";
@@ -589,7 +616,7 @@ When you scaffold a new component, ask: "Does this depend on Helios-specific eve
 
 1. **Destructure the recording action off the store.** `useReactor((s) => s.requestClip)` is the canonical accessor in 3.x — `requestClip`, `requestRecording`, and `downloadClipAsFile` are first-class actions alongside `connect` / `disconnect` / `uploadFile`. No `s.internal.reactor` indirection.
 2. **Gate on connection status.** `useReactor((s) => s.status)` — return `null` when status is not `"ready"`, so the panel disappears on disconnect just like every other live-only control.
-3. **Catch `RecordingError`.** Recording can fail with typed reasons (`DISCONNECTED`, `RECORDER_DISABLED`, `INVALID_DURATION`, `REQUEST_TIMEOUT`). Surface them inline like `CommandError` does.
+3. **Catch `ReactorError`.** `requestClip` rejects with one, with a `code` such as `DISCONNECTED`, `RECORDER_DISABLED`, or `REQUEST_TIMEOUT`. Surface `code` and `message` inline.
 4. **Compose `<ClipPlayer>` + `<ClipDownloadButton>` in a modal, route their errors through callbacks.** Both accept `onError` (and `<ClipDownloadButton>` also accepts `onSuccess(blob)`); `SnapClip` threads them into the same inline error line that `requestClip` failures use. The SDK's components stay usable after disconnect, so the modal keeps working if the session ends mid-preview.
 5. **No auth plumbing.** Both clip components inherit the resolver from `<HeliosProvider jwtToken={…}>` via React context. That is the single source of truth for auth in this app — `SnapClip` doesn't need to know about the JWT route at all.
 
@@ -682,7 +709,7 @@ Reach for actual `@reactor-team/ui` components only when you need their behavior
 
 ## Common mistakes when extending
 
-1. **Reaching for `@reactor-team/js-sdk` directly.** Everything Helios-specific is on `@reactor-models/helios`. If you find yourself reaching for `useReactor((s) => s.internal.reactor)` for a Helios event or message, re-read the typed hooks list above. The one allowed exception is the recording surface — see [Capturing clips](#capturing-clips). Recording itself is a top-level store action (`s.requestClip` / `s.requestRecording` / `s.downloadClipAsFile`); reach for `s.internal.reactor` only for the few surfaces that are not lifted onto the store (`getJwtResolver()`, raw `runtimeMessage` subscriptions).
+1. **Reaching for `@reactor-team/js-sdk` directly.** Everything Helios-specific is on `@reactor-models/helios`. If you find yourself reaching for `useReactor((s) => s.internal.reactor)` for a Helios event or message, re-read the typed hooks list above. The allowed exceptions are the recording surface — see [Capturing clips](#capturing-clips) — and `app/lib/command.tsx`, which subscribes to the base SDK's `error` event to read refusals off the call. Recording itself is a top-level store action (`s.requestClip` / `s.requestRecording` / `s.downloadClipAsFile`); reach for `s.internal.reactor` only for the few surfaces that are not lifted onto the store (`getJwtResolver()`, raw `runtimeMessage` and `error` subscriptions).
 2. **Aggregating events to reconstruct state.** Subscribe to `useHeliosState` and read fields off the snapshot. Stop folding `chunk_complete` + `generation_started` + `generation_paused` into your own boolean flags.
 3. **Chaining `setImage + setPrompt + start` instead of using `setConditioning`.** Separate commands can be reordered on the wire — `start` slips past the still-resolving image upload and the first chunk renders with no image conditioning. When both pieces are known up front, use `setConditioning({ prompt, image })` for a single atomic message. Only fall back to `setImage` alone when the prompt arrives later from a different user action (the custom-upload flow).
 4. **Overwriting the prompt on custom-image upload.** `set_image` is a conditioning tweak. Leave the user's prompt alone — let them type one in the textarea if they need to.
@@ -705,8 +732,8 @@ Before merging a new control or feature:
 - [ ] All event method calls use the typed wrappers (`setPrompt`, not `sendCommand("set_prompt", …)`) and are `await`ed
 - [ ] If priming a session with prompt + image, uses `setConditioning({ prompt, image })` so a failure cannot leave the session half-conditioned
 - [ ] Reads a command's acceptance off the awaited call, not off a `use*Accepted` subscription (those never fire)
-- [ ] Treats a falsy resolved value as the failure signal, rather than expecting a rejection
-- [ ] Renders `command_error` somewhere visible (the existing `CommandError` component handles this automatically — don't suppress it)
+- [ ] Branches on `run()`'s `ok`, rather than expecting a rejection
+- [ ] Sends every command through `run()` (`app/lib/command.tsx`), so `CommandError` shows its refusal — don't suppress it
 - [ ] New prompts added to `app/lib/prompts.ts` are full paragraphs with continuity between `initial` and `evolutions`
 - [ ] Brand colors via Tailwind utilities (`bg-brand`, `text-brand`), not hardcoded hex
-- [ ] No imports from `@reactor-team/js-sdk` or `@reactor-team/ui` React components unless absolutely required (recording surface is the documented exception — see [Capturing clips](#capturing-clips))
+- [ ] No imports from `@reactor-team/js-sdk` or `@reactor-team/ui` React components unless absolutely required (the recording surface and `app/lib/command.tsx` are the documented exceptions — see [Capturing clips](#capturing-clips))

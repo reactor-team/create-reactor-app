@@ -314,7 +314,7 @@ export function TakePanel({
             onBlur={() => {
               if (!dirty.current.has("script")) return;
               if (!script.trim()) {
-                // `set_script` answers a blank script with `command_error`, so
+                // `set_script` refuses a blank script (`empty_script`), so
                 // an emptied box is not a state the model can be put into. The
                 // model is still holding the old words and would speak them at
                 // the next Start, so show what it actually holds and say why

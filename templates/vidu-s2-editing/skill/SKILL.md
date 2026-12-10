@@ -1,6 +1,6 @@
 ---
 name: building-vidu-s2-editing-frontends
-description: Extend this cloned Vidu S2-Editing example app — add scenarios, references, sources, or edit controls using the typed @reactor-models/vidu-s2-editing package without breaking the existing patterns. Covers the model surface in app/lib/model.ts, publishing the camera before start_edit, the edit lifecycle driven by session_state, the four scenarios, switch_reference and its late refusal, the explicit-null rule, idle billing, and the auth route.
+description: Extend this cloned Vidu S2-Editing example app — add scenarios, references, sources, or edit controls using the typed @reactor-models/vidu-s2-editing package without breaking the existing patterns. Covers the model surface in app/lib/model.ts, publishing the camera before start_edit, the edit lifecycle driven by session_state, the four scenarios, switch_reference and its late failure, the explicit-null rule, idle billing, and the auth route.
 ---
 
 # Building on this Vidu S2-Editing app
@@ -60,7 +60,7 @@ exception in `pnpm-workspace.yaml` only when a newly reviewed release needs it.
 | --- | --- | --- |
 | Connection | Stop closes the current session; Start opens a new one | `status`, `connect()`, `disconnect()` |
 | Commands | `start_edit`, `switch_reference`, `end_edit`, `get_state` | The typed methods on `useViduS2Editing()` |
-| Messages | `session_state` (the snapshot), `command_error`, plus the replies below | `useViduS2EditingSessionState`, `useViduS2EditingCommandError` |
+| Messages | `session_state` (the snapshot), `command_error`, plus the replies below | `useViduS2EditingSessionState`; `command_error` through `run()` (see below) |
 | Tracks | In: `camera`. Out: `main_video` (no audio) | `publish("camera", track)`, `<ViduS2EditingMainVideoView>` |
 
 ## The UI phase model
@@ -121,23 +121,39 @@ active to over, when `start_edit` is refused, and on disconnect.
 `edit_ended` are addressed to the connection that asked; read them off the
 await.
 
-**A refusal resolves `undefined` and broadcasts `command_error`.**
-[`CommandError`](../app/components/CommandError.tsx) renders it. Branch on
-`code`, read `origin` (`request`, `state`, `upstream`, `platform`), honour
-`retryable`, and quote `trace_id`. `INVALID_INPUT` covers a missing, doubled,
-non-image, over-10-MB, or non-http(s) reference.
+**Read a refusal off the call that was refused.** A refused command resolves
+`undefined`; the SDK reports the failure on its `error` event with
+`operation: "sendCommand"` and the model's `code`. Every command in this app
+goes through `run()` in [`app/lib/command.tsx`](../app/lib/command.tsx), which
+collects that failure for the span of one call and returns either the reply
+or the refusal, and [`CommandError`](../app/components/CommandError.tsx)
+renders it. Branch on `code`. `INVALID_INPUT` covers a missing, doubled,
+non-image, over-10-MB, or non-http(s) reference. This model refuses by
+broadcasting `command_error` and then finishing the command, so the call
+resolves as if it succeeded and no failure arrives on it (`switch_reference`
+outside a live edit resolves `undefined`). `run()` therefore also takes a
+`command_error` naming its command while the call is in flight, and
+`CommandProvider` shows any other one. Keep both paths. The broadcast reaches
+every client in the session.
 
-### `switch_reference` is refused late
+A failure after the model accepted a command has no call waiting for it, so
+read it from the snapshot's `last_error`: a failed edit moves the phase to
+`failed`, and a failed switch is covered below. `CommandError` shows both,
+with `origin` (`request`, `state`, `upstream`, `platform`), `retryable`, and
+`trace_id` to quote.
+
+### `switch_reference` can fail late
 
 This is the one to get right. The reply means the switch was *sent*, not that
-it worked. If the editor cannot apply it, a `command_error` for
-`switch_reference` arrives **about 4 seconds later** (`SWITCH_PROMPT_*`,
-`RENDER_*`, `LIVE_NOT_ACTIVE`), the previous reference and scenario stay in
-effect, and the edit keeps running.
+it worked. If the editor cannot apply it, the failure arrives **about 4
+seconds later** (`SWITCH_PROMPT_*`, `RENDER_*`, `LIVE_NOT_ACTIVE`), after the
+call has already resolved: the snapshot's `last_error` becomes a
+`switch_reference` failure, `editing_type` returns to its previous value, the
+previous reference and scenario stay in effect, and the edit keeps running.
 
 So `switchTo()` treats a switch as provisional: it shows the new look as
-"Applying" for `SWITCH_SETTLE_MS`, and a `switch_reference` error inside that
-window restores the previous look. **Do not resend on silence**: each call
+"Applying" for `SWITCH_SETTLE_MS`, and a new `switch_reference` failure in
+`last_error` inside that window restores the previous look. **Do not resend on silence**: each call
 switches exactly once.
 
 ### Omit fields; never send null
@@ -244,7 +260,7 @@ Keep those files inside the template so a scaffolded copy retains its branding.
 
 1. **Sending `start_edit` before publishing `camera`.** Publish first.
 2. **Treating the `switch_reference` reply as success.** Wait out the late
-   refusal before you commit the new look.
+   failure before you commit the new look.
 3. **Resending a switch because nothing happened yet.** It switches once; the
    picture takes a few seconds.
 4. **Sending both `reference_image` and `reference_image_url`,** or a null for
@@ -256,8 +272,12 @@ Keep those files inside the template so a scaffolded copy retains its branding.
 8. **Mirroring the camera preview.** The editor gets unmirrored frames, and the
    panes would disagree.
 9. **Importing `@reactor-team/js-sdk` in a component.** Import the model
-   surface from `app/lib/model.ts` instead.
+   surface from `app/lib/model.ts` instead. `app/lib/command.tsx`, which reads
+   refusals off the SDK's `error` event, is the one exception.
 10. **Leaving a session connected.** It bills.
+11. **Sending a command without `run()`.** Its refusal then shows nowhere.
+    Pass `expectsReply: false` for a command that declares no reply
+    (`start_edit`).
 
 ## Checklist for new components
 
@@ -265,6 +285,8 @@ Keep those files inside the template so a scaffolded copy retains its branding.
 - [ ] Live controls wait for `editLive(snapshot)`.
 - [ ] Payloads omit empty fields and carry one image field.
 - [ ] Replies read off the await; broadcasts read from hooks.
+- [ ] Every command sent through `run()`, so its refusal is visible in
+      `CommandError`.
 - [ ] Model-specific code imports from `app/lib/model.ts`.
 - [ ] Disconnect mid-edit, reconnect: no stale edit on screen.
 - [ ] Unset `REACTOR_API_KEY`: the setup landing renders, not a 500.

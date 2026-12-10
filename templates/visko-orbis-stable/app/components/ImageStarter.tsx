@@ -10,6 +10,7 @@ import {
   sendStart,
   type StateMessage,
 } from "../lib/visko";
+import { useCommand } from "../lib/command";
 import { IMAGE_SCENES, type Scene } from "../lib/prompts";
 
 // Image-to-video inputs. Visko Orbis Stable has NO atomic
@@ -38,6 +39,7 @@ import { IMAGE_SCENES, type Scene } from "../lib/prompts";
 // non-16:9 starting image squashes. The curated images are 16:9.
 export function ImageStarter() {
   const s = useViskoOrbisStable();
+  const { run } = useCommand();
   const { status, uploadFile } = s;
   const [snapshot, setSnapshot] = useState<StateMessage | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -64,9 +66,14 @@ export function ImageStarter() {
       const blob = await fetch(scene.imageUrl).then((r) => r.blob());
       const ref = await uploadFile(blob, { name: `${scene.id}.jpg` });
 
-      await sendSetImage(s, ref);
-      await sendSetPrompt(s, scene.initial.text);
-      await sendStart(s);
+      // Stop at the first refusal; `run()` hands the reason to StatusBadge.
+      const image = await run("set_image", () => sendSetImage(s, ref));
+      if (!image.ok) return;
+      const prompted = await run("set_prompt", () =>
+        sendSetPrompt(s, scene.initial.text),
+      );
+      if (!prompted.ok) return;
+      await run("start", () => sendStart(s), { expectsReply: false });
     } finally {
       setBusy(null);
     }
@@ -78,7 +85,7 @@ export function ImageStarter() {
     setBusy(file.name);
     try {
       const ref = await uploadFile(file);
-      await sendSetImage(s, ref);
+      await run("set_image", () => sendSetImage(s, ref));
     } finally {
       setBusy(null);
     }

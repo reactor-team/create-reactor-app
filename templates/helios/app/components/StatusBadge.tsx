@@ -1,12 +1,17 @@
 "use client";
 
 import { useHelios } from "@reactor-models/helios";
+import { useSessionError } from "../lib/command";
 
 // The status badge teaches the four-state connection machine:
 //   disconnected → connecting → waiting → ready
 //
 // We surface every state visibly. Beginners learning the SDK should
 // *see* the transitions, not have them hidden behind a spinner.
+//
+// The error line shows connection failures only. A refused command is not
+// one: <CommandError /> shows those, so this reads `useSessionError()`
+// instead of the SDK's `lastError`, which also holds command refusals.
 const TONE: Record<string, { dot: string; label: string }> = {
   disconnected: { dot: "bg-zinc-500", label: "Disconnected" },
   connecting: { dot: "bg-amber-400 animate-pulse", label: "Connecting…" },
@@ -15,7 +20,8 @@ const TONE: Record<string, { dot: string; label: string }> = {
 };
 
 export function StatusBadge() {
-  const { status, lastError, connect, disconnect } = useHelios();
+  const { status, connect, disconnect } = useHelios();
+  const lastError = useSessionError();
   const tone = TONE[status] ?? TONE.disconnected;
   const idle = status === "disconnected";
 

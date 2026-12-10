@@ -6,8 +6,8 @@
 //
 //   - Setup phase (PromptComposer + ImageStarter) reads `initial` to
 //     populate the "Try a prompt" presets and example image cards.
-//   - Live phase (EvolveScene) matches the active `current_prompt`
-//     against `initial` and `evolutions` to find which scene the
+//   - Live phase (EvolveScene) matches the last accepted prompt
+//     (`preferredPrompt` in visko.ts) against `initial` and `evolutions` to find which scene the
 //     session belongs to, then renders that scene's evolutions as
 //     hot-swap suggestions.
 //

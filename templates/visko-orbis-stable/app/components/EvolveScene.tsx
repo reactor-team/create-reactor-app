@@ -8,6 +8,7 @@ import {
   preferredPrompt,
   type StateMessage,
 } from "../lib/visko";
+import { useCommand } from "../lib/command";
 import { findSceneForPrompt } from "../lib/prompts";
 
 // Live-phase panel — the hero surface for this model.
@@ -31,6 +32,7 @@ import { findSceneForPrompt } from "../lib/prompts";
 // a small free-form box at the bottom for that.
 export function EvolveScene() {
   const s = useViskoOrbisStable();
+  const { run } = useCommand();
   const status = s.status;
   const [snapshot, setSnapshot] = useState<StateMessage | null>(null);
   const [custom, setCustom] = useState("");
@@ -71,9 +73,10 @@ export function EvolveScene() {
     const p = prompt.trim();
     if (!p) return;
     setPendingPrompt(p);
-    // Awaited set_prompt resolves with `prompt_accepted` (correlated reply
-    // on 3.0.0), so by here the model has taken the morph.
-    await sendSetPrompt(s, p);
+    // Awaited set_prompt resolves with `prompt_accepted` (correlated reply),
+    // so by here the model has taken the morph — or refused it, and `run()`
+    // has handed the reason to StatusBadge.
+    await run("set_prompt", () => sendSetPrompt(s, p));
     setPendingPrompt(null);
   }
 

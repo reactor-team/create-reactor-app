@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { belongsTo, GENERIC_REFUSAL, refusalOf } from "./refusal.ts";
+import {
+  belongsTo,
+  GENERIC_REFUSAL,
+  isModelRefusal,
+  refusalOf,
+} from "./refusal.ts";
 
 // The message the SDK builds for a command the model refused.
 function refused(command, code, reason) {
@@ -21,6 +26,7 @@ test("a refusal yields the model's code and its reason without the SDK prefix", 
     command: "enqueue",
     code: "queue_full",
     reason: "The generation queue is full (20 clips).",
+    byModel: true,
   });
 });
 
@@ -55,6 +61,7 @@ test("a model refusal in other wording keeps its code and never shows the SDK's 
     command: "enqueue",
     code: "queue_full",
     reason: GENERIC_REFUSAL,
+    byModel: true,
   });
 });
 
@@ -68,6 +75,7 @@ test("a failure the SDK raised itself shows the SDK's message", () => {
     command: "enqueue",
     code: "INVALID_STATE",
     reason: "Not connected.",
+    byModel: false,
   });
 });
 
@@ -113,5 +121,27 @@ test("a failure of another operation belongs to no command", () => {
   assert.equal(
     belongsTo("enqueue", { code: "NETWORK_ERROR", message: "offline" }),
     false,
+  );
+});
+
+test("a model's refusal is told apart from a send the SDK failed itself", () => {
+  // The model's refusals, snake_case or upper case, in the SDK's wording.
+  assert.equal(isModelRefusal(refused("set_prompt", "invalid_prompt", "Empty.")), true);
+  assert.equal(isModelRefusal(refused("start_call", "NO_AVATAR", "Bind one.")), true);
+  // A model's code in other wording.
+  assert.equal(
+    isModelRefusal({ code: "queue_full", message: "reworded", operation: "sendCommand" }),
+    true
+  );
+  // Failures the SDK raised itself for a send.
+  for (const code of ["INVALID_STATE", "ABORTED", "MESSAGE_TOO_LARGE", "TIMEOUT"]) {
+    const failure = { code, message: "The send failed.", operation: "sendCommand" };
+    assert.equal(isModelRefusal(failure), false, code);
+    assert.equal(refusalOf("set_prompt", failure).byModel, false, code);
+  }
+  // Another operation is never a command refusal.
+  assert.equal(
+    isModelRefusal({ ...refused("enqueue", "queue_full", "Full."), operation: "connect" }),
+    false
   );
 });

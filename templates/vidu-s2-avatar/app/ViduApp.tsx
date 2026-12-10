@@ -1,5 +1,6 @@
 "use client";
 
+import { CommandProvider } from "./lib/command";
 import { ViduS2AvatarProvider } from "./lib/model";
 import { SessionProvider } from "./lib/session";
 import { CallControls } from "./components/CallControls";
@@ -59,26 +60,28 @@ async function fetchToken(): Promise<string> {
 export function ViduApp() {
   return (
     <ViduS2AvatarProvider jwtToken={fetchToken}>
-      <SessionProvider>
-        <div className="flex min-h-screen flex-col">
-          <Header />
-          <main className="flex flex-1 flex-col gap-5 p-4 lg:flex-row lg:gap-6 lg:p-6">
-            <aside className="flex w-full flex-col gap-4 lg:w-[24rem] lg:shrink-0">
-              <CharacterPicker />
-              <CallSetup />
-              <CallControls />
-              <References />
-            </aside>
-            <section className="flex min-w-0 flex-1 flex-col gap-3">
-              <StatusBadge />
-              <CommandError />
-              <Stage />
-              <Transcript />
-              <SnapClip />
-            </section>
-          </main>
-        </div>
-      </SessionProvider>
+      <CommandProvider>
+        <SessionProvider>
+          <div className="flex min-h-screen flex-col">
+            <Header />
+            <main className="flex flex-1 flex-col gap-5 p-4 lg:flex-row lg:gap-6 lg:p-6">
+              <aside className="flex w-full flex-col gap-4 lg:w-[24rem] lg:shrink-0">
+                <CharacterPicker />
+                <CallSetup />
+                <CallControls />
+                <References />
+              </aside>
+              <section className="flex min-w-0 flex-1 flex-col gap-3">
+                <StatusBadge />
+                <CommandError />
+                <Stage />
+                <Transcript />
+                <SnapClip />
+              </section>
+            </main>
+          </div>
+        </SessionProvider>
+      </CommandProvider>
     </ViduS2AvatarProvider>
   );
 }

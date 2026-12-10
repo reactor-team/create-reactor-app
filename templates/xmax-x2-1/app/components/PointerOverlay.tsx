@@ -5,6 +5,7 @@ import {
   useXmaxX21,
   type XmaxX21SetPointersParams,
 } from "@reactor-models/xmax-x2-1";
+import { useCommand } from "@/app/lib/command";
 
 type Point = XmaxX21SetPointersParams["frames"][number][number];
 type Marker = Point & { left: number; top: number };
@@ -22,8 +23,32 @@ export function PointerOverlay({
   sourceTrack: MediaStreamTrack | null;
 }) {
   const { setPointers, status } = useXmaxX21();
-  const sendRef = useRef(setPointers);
-  sendRef.current = setPointers;
+  const { run } = useCommand();
+  // Sent at every source frame tick. Each send goes through `run()`, so a
+  // refused window (`invalid_points`) shows the model's reason. `run()` needs
+  // one `set_pointers` call in flight at a time to tell whose refusal is
+  // whose, so a frame that ticks while a send is pending is skipped; the next
+  // tick sends the newer window. A release (`final`) is never dropped: it
+  // waits for the pending send, so the model always hears the pointers lift.
+  const busyRef = useRef(false);
+  const releaseRef = useRef<XmaxX21SetPointersParams | null>(null);
+  const send = async (params: XmaxX21SetPointersParams, final = false) => {
+    if (busyRef.current) {
+      if (final) releaseRef.current = params;
+      return;
+    }
+    busyRef.current = true;
+    try {
+      await run("set_pointers", () => setPointers(params));
+    } finally {
+      busyRef.current = false;
+      const release = releaseRef.current;
+      releaseRef.current = null;
+      if (release) void sendRef.current(release, true);
+    }
+  };
+  const sendRef = useRef(send);
+  sendRef.current = send;
   const rootRef = useRef<HTMLDivElement>(null);
   const pointsRef = useRef(new Map<number, Marker>());
   const windowRef = useRef<Point[][]>(emptyWindow());
@@ -69,7 +94,7 @@ export function PointerOverlay({
       video.srcObject = null;
       // The source producer owns the track; do not stop it here.
       if (pointsRef.current.size)
-        void sendRef.current({ frames: emptyWindow() });
+        void sendRef.current({ frames: emptyWindow() }, true);
       pointsRef.current.clear();
       windowRef.current = emptyWindow();
       setMarkers([]);
@@ -115,7 +140,7 @@ export function PointerOverlay({
     setMarkers([...pointsRef.current]);
     if (pointsRef.current.size === 0) {
       windowRef.current = emptyWindow();
-      void sendRef.current({ frames: emptyWindow() });
+      void sendRef.current({ frames: emptyWindow() }, true);
     }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);

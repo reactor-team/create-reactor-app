@@ -196,12 +196,27 @@ short spoken greeting, a persona, and a voice hint matched against the live
 catalog. When changing a preset, keep the greeting under the model's 200
 character limit and make it something the character can say aloud.
 
-**A refusal resolves `undefined` and broadcasts `command_error`.** A
-`try/catch` never sees it. [`CommandError`](../app/components/CommandError.tsx)
-renders it. Branch on `code` (stable), read `origin` for whose fault it was
-(`request`, `state`, `upstream`, `platform`), honour `retryable`, and quote
-`trace_id` in bug reports. The snapshot also keeps the latest one as
-`last_error` until the next call starts.
+**Read a refusal off the call that was refused.** A refused command resolves
+`undefined`, so a `try/catch` never sees it; the SDK reports the failure on its
+`error` event with `operation: "sendCommand"` and the model's `code`. Every
+command in this app goes through `run()` in
+[`app/lib/command.tsx`](../app/lib/command.tsx), which collects that failure
+for the span of one call and returns either the reply or the refusal, and
+[`CommandError`](../app/components/CommandError.tsx) renders it. Branch on
+`code` (stable). This model refuses by broadcasting `command_error` and then
+finishing the command, so the call resolves as if it succeeded and no failure
+arrives on it (`say` outside a call resolves `undefined`, like an accepted
+one). `run()` therefore also takes a `command_error` naming its command while
+the call is in flight, and `CommandProvider` shows any other one. Keep both
+paths. The broadcast reaches every client in the session.
+
+A failure after the model accepted a command (the avatar could not be built,
+or a live call broke) has no call waiting for it. The phase moves to `failed`,
+or back to `idle` with `avatar_status: "failed"` for an avatar, and the
+snapshot's `last_error` says why until the next call starts. `CommandError`
+shows that too: read `origin` for whose fault it was (`request`, `state`,
+`upstream`, `platform`), honour `retryable`, and quote `trace_id` in bug
+reports.
 
 ### Omit fields; never send null
 
@@ -265,7 +280,7 @@ speech. Rules:
 | Hook | Use it for |
 | --- | --- |
 | `useViduS2AvatarSessionState` | The snapshot. Held once, in `SessionProvider`. |
-| `useViduS2AvatarCommandError` | Every refusal. Always render it somewhere visible. |
+| `useViduS2AvatarCommandError` | Not used. A refusal is read off the refused call through `run()`; a later failure from `session_state.last_error`. |
 | `useViduS2AvatarTranscript` | Finished sentences from both sides, while `transcripts` is on (the app turns it on). Keep `final` lines only. A typed `say` is shown immediately and its echo is dropped. |
 | `useViduS2AvatarMessage` | Everything, discriminated on `type`. Useful for a debug log. |
 
@@ -326,8 +341,8 @@ recording from `@reactor-team/js-sdk` directly: recording is the same for
 every model, and the typed packages do not re-export it.
 
 - It returns `null` unless `status === "ready"`.
-- It calls `requestClip(seconds)` from the store and catches `RecordingError`
-  (`DISCONNECTED`, `RECORDER_DISABLED`, `INVALID_DURATION`, `REQUEST_TIMEOUT`).
+- It calls `requestClip(seconds)` from the store and catches the `ReactorError`
+  it rejects with (codes such as `DISCONNECTED`, `RECORDER_DISABLED`, `REQUEST_TIMEOUT`).
 - The modal renders `<ClipPlayer>` and `<ClipDownloadButton>`, which inherit
   the token resolver from the provider. The SDK's components keep working on
   a `Clip` value after a disconnect, but `SnapClip` itself returns `null` off
@@ -349,7 +364,7 @@ Clip URLs are short-lived, so a clip is not a shareable link.
 3. **Subscribing to a reply.** Read `voices`, `call_updated`,
    `reference_images_applied` and `call_ended` off the awaited call.
 4. **Clearing an error on every snapshot.** Snapshots tick every second during
-   a call. `CommandError` clears when a new attempt begins.
+   a call. `CommandError` clears a refusal when a new attempt begins.
 5. **Releasing the microphone because no call is running.** It is published
    before `start_call`, while the phase is still `avatar_ready`.
 6. **Gating a call control on `phase === "live"` alone.** Also require
@@ -357,11 +372,16 @@ Clip URLs are short-lived, so a clip is not a shareable link.
 7. **Pointing a reference image at `localhost`.** The generation service
    fetches it.
 8. **Importing `@reactor-team/js-sdk` in a component.** Import from
-   `app/lib/model.ts`. Recording is the one exception; see
-   [Capturing clips](#capturing-clips).
+   `app/lib/model.ts`. Recording is one exception (see
+   [Capturing clips](#capturing-clips)); `app/lib/command.tsx`, which reads
+   refusals off the SDK's `error` event, is the other.
 9. **Holding a second copy of the snapshot.** Read it from `useSession()`,
    which clears it on disconnect.
 10. **Leaving a session connected.** It bills. Keep the idle disconnect.
+11. **Sending a command without `run()`.** Its refusal then shows nowhere.
+    Wrap the typed method: `run("start_call", () => startCall(params), {
+    expectsReply: false })`. Pass `expectsReply: false` for a command that
+    declares no reply.
 
 ## Checklist for new components
 
@@ -369,8 +389,9 @@ Clip URLs are short-lived, so a clip is not a shareable link.
 - [ ] Call controls disabled until `callLive(snapshot)`.
 - [ ] Payloads omit empty optional fields.
 - [ ] Replies read off the await; broadcasts read from hooks.
-- [ ] Refusals visible (they already are, through `CommandError`).
+- [ ] Every command sent through `run()`, so its refusal is visible in
+      `CommandError`.
 - [ ] Model-specific code imports through `app/lib/model.ts`; only `SnapClip`
-      imports the base SDK directly for recording.
+      (recording) and `app/lib/command.tsx` (refusals) import the base SDK.
 - [ ] Disconnect mid-call, reconnect: no stale call on screen.
 - [ ] Unset `REACTOR_API_KEY`: the setup landing renders, not a 500.

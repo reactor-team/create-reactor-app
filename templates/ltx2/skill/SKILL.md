@@ -46,7 +46,7 @@ command added to the union without wiring there is a type error.
 | -------------- | ------------------------------------------------------------------------ | ------------------------------------------------------- |
 | **Connection** | The session lifecycle (`disconnected → connecting → waiting → ready`)    | `useLtx2()` → `status`, `connect`, `disconnect`         |
 | **Commands**   | Things you send TO the model. Always async.                              | `useLtx2()` → `setScript({…})`, `start()`, `pause()`, … |
-| **Messages**   | Things the model sends BACK — the `state_update` snapshot, acks, errors. | `useLtx2StateUpdate(…)`, `useLtx2CommandError(…)`       |
+| **Messages**   | Things the model sends BACK — the `state_update` snapshot, acks, errors. | `useLtx2StateUpdate(…)`, `useLtx2GenerationFailed(…)`   |
 | **Tracks**     | `main_video` and `main_audio`, both outbound. Nothing inbound.           | `useLtx2()` → `tracks`                                  |
 
 ## The take is frozen, the session is not
@@ -78,8 +78,8 @@ return new Set(ui.validCommands as Command[]);
 
 **Keep it that way.** Every component asks these two functions; none of them
 hard-codes an assumption about what is mutable when, and none re-derives the
-state machine from `ui.generating`. Anything absent from `valid_commands` comes
-back as `command_error`, so the list is not advice, it is the contract.
+state machine from `ui.generating`. The model refuses anything absent from
+`valid_commands`, so the list is not advice, it is the contract.
 
 This is the second version of this file. The first one reproduced the state
 machine client-side because the model did not report it, and every rule in it
@@ -207,7 +207,7 @@ that handler answered with. Which way the model answers decides where you read i
 | The model | Reaches you | LTX commands |
 | --- | --- | --- |
 | **answers** the command that asked | the awaited call's return value — and the **sending** connection's `message` event | `setAvatarImage`, `setScript`, `setPrompt`, `setWpm`, `setSeed`, `setDurationSeconds`, `pause`, `resume`, `reset` |
-| **broadcasts** to every connection | the per-message hooks | `state_update`, `command_error`, `generation_started` / `stopped` / `failed` / `complete`, `window_progress` |
+| **broadcasts** to every connection | the per-message hooks | `state_update`, `generation_started` / `stopped` / `failed` / `complete`, `window_progress` (and `command_error`, which this app does not read) |
 | answers with **nothing** | the await resolves `undefined`; nothing reaches the message event | `start`, `stop` |
 
 An answer is **addressed**: it goes to the one connection whose command earned it,
@@ -215,11 +215,16 @@ correlated by request id. There it resolves the awaited call *and* raises the
 `message` event, so `useLtx2ScriptAccepted` and friends do fire — but only on this
 connection, and with no way to tell which in-flight call they answer.
 
-A **refusal is not an answer.** The handler broadcasts `command_error` and returns
-without a value, so the awaited call resolves `undefined` and every connection
-learns the reason through `useLtx2CommandError`. That is why `undefined` from a
-reply-declaring command is the case to test for, and why the error banner is a
-subscription rather than something read off a call.
+A **refusal is not an answer.** The model fails the call that sent the command,
+with a stable code (`empty_script`, `run_in_flight`, …) and a reason. The awaited
+call resolves `undefined`, and the SDK raises its `error` event with
+`operation: "sendCommand"` and the code. Only the sending connection is told.
+Every command in this app goes through `run()` (`app/lib/command.tsx`), which
+collects that failure for the span of one call and hands back either the reply or
+the refusal; `Workspace` puts the refusal in the notice banner. A reply-declaring
+command that resolves `undefined` with no failure attached still counts as
+refused. The model also broadcasts `command_error` to every connection; do not
+read refusals from it, or one tab shows another tab's refusals.
 
 > This is the contract from **model release 5.0.2** on. Up to 5.0.1 eight
 > handlers *returned* `command_error` where their annotation promised the
@@ -239,12 +244,12 @@ handler has run:
 
 ```ts
 const ref = await uploadFile(file, { name });
-const errorBefore = lastErrorRef.current;
-const accepted = await sendAvatarImage({ avatar_image: ref });
-if (accepted) return true;
-// undefined: refused (command_error already surfaced) or the send never
-// completed — only an error that appeared SINCE the snapshot is this call's.
-return false;
+const outcome = await run("set_avatar_image", () =>
+  sendAvatarImage({ avatar_image: ref }),
+);
+// Not ok: refused, or the send never completed. run() read either one off
+// this call, and the notice banner already says why.
+return outcome.ok;
 ```
 
 Two things follow, and both are load-bearing:
@@ -277,13 +282,16 @@ finish would lower the shared flag while the second is still decoding.
 
 ### Telling a refusal from a bodyless answer
 
-`undefined` means the model refused, **or** the send never completed. Telling them
-apart needs `lastError`, which is a persistent record that success never clears —
-so compare it across the call rather than reading it bare; only an error that
-appeared since the pre-call snapshot belongs to this call. The app mirrors
-`lastError` into a ref for exactly this, because the store field captured in an
-async closure is a render-time snapshot. When `lastError` did not move, the model
-refused and `command_error` already carries the reason.
+`undefined` means the model refused, **or** the send never completed. Both raise
+the SDK's `error` event with `operation: "sendCommand"` while the call is in
+flight, and `run()` keeps the one that belongs to its command: a refusal's
+message names the command and carries the model's code and reason, and a send
+that never completed carries the SDK's own code. `start` and `stop` declare no
+reply, so they also resolve `undefined` on success; pass `expectsReply: false`
+for them and only a failure counts. Do not use the SDK's `lastError` for this:
+it holds refusals and connection failures alike and success never clears it.
+The connection badge reads `useSessionError()` instead, which skips command
+failures.
 
 ## Time to first frame
 
@@ -538,8 +546,9 @@ them.
 6. **Playing `main_video` and `main_audio` from separate elements.** They share
    a sample clock and will drift. One `MediaStream`, one element.
 7. **Uploading an uncropped portrait.** The model's fit beheads tall images.
-8. **Swallowing `command_error`.** It is what you get for sending a command
-   absent from `valid_commands`; surface every one.
+8. **Swallowing a refusal.** It is what you get for sending a command absent
+   from `valid_commands`; send every command through `run()` so it surfaces.
+   Do not read it from the `command_error` broadcast instead.
 9. **Forgetting the disconnect reset.** New session state must be cleared in the
    `status === "disconnected"` effect, or the next session starts haunted.
 10. **Assuming a condition cannot change mid-run.** All six setters stay valid
@@ -547,7 +556,7 @@ them.
     assume is that it affects the take already playing.
 11. **Hand-rolling command strings** instead of the typed methods off
     `useLtx2()`.
-12. **Treating a `command_error` on `set_wpm` as a validation bug.** The model
+12. **Treating an `invalid_wpm` refusal of `set_wpm` as a validation bug.** The model
     refuses a pace outside the deployment's `wpm_min`–`wpm_max`, correctly.
 13. **Leaving a session connected while nobody is generating.** It holds the
     GPU and bills every second, takes or no takes. A long-lived surface needs
@@ -561,7 +570,7 @@ them.
 - [ ] New session state resets in the disconnect effect
 - [ ] Command validity comes from `valid_commands`, never re-derived locally
 - [ ] Fields that can change mid-run show their `queued` state via `isQueued()`
-- [ ] `command_error` still surfaces
+- [ ] Every command goes through `run()`, so its refusal still surfaces
 - [ ] Any new face-supplying path goes through `CropModal` and `setAvatarImage`
 - [ ] Colors via the theme utilities (`bg-brand`, `border-edge`, …), not raw hex
 - [ ] Typed surface imported from `@reactor-models/ltx2`

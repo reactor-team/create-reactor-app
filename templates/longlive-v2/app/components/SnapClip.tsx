@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   ClipDownloadButton,
   ClipPlayer,
-  RecordingError,
+  ReactorError,
   useReactor,
   type Clip,
 } from "@reactor-team/js-sdk";
@@ -18,12 +18,11 @@ import { Button, cn, EYEBROW, Icon, PANEL, Panel } from "./ui";
 // depend on the typed model package at all, only @reactor-team/js-sdk.
 //
 // Recording is a base-SDK feature: it works the same way for every
-// model with recording enabled, and the typed model packages
-// (@reactor-models/helios, @reactor-models/lingbot, …) do not
-// re-export the recording surface. So this is the one place in the
-// example apps where importing directly from @reactor-team/js-sdk is
-// idiomatic, not a smell. Drop the file in unchanged when you scaffold
-// a new model example.
+// model with recording enabled. The typed model packages re-export
+// `requestClip` and `downloadClipAsFile`, but not the clip UI
+// (`ClipPlayer`, `ClipDownloadButton`), so this panel
+// imports from @reactor-team/js-sdk directly and stays model-agnostic.
+// Drop the file in unchanged when you scaffold a new model example.
 //
 // `<ClipPlayer>` and `<ClipDownloadButton>` auto-inherit the JWT
 // resolver from `<LongliveV2Provider jwtToken={…} />` via React
@@ -77,8 +76,8 @@ export function SnapClip({
       setClip(c);
     } catch (e) {
       setError(
-        e instanceof RecordingError
-          ? `${e.code}: ${e.reason}`
+        e instanceof ReactorError
+          ? `${e.code}: ${e.message}`
           : e instanceof Error
             ? e.message
             : String(e),

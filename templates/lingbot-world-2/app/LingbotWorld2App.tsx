@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Header } from "@/components/Header";
 import { SnapClip } from "@/components/SnapClip";
 import { LingbotWorldController } from "@/components/lingbot-world-2/LingbotWorldController";
+import { CommandProvider, useCommand } from "@/app/lib/command";
 
 // Reactor Platform the SDK connects to. Override with
 // NEXT_PUBLIC_REACTOR_API_URL in .env.local if you need a different one.
@@ -72,6 +73,8 @@ async function fetchToken(): Promise<string> {
 
 function StatusBar() {
   const { status, connect, disconnect, reset } = useLingbotWorld2();
+  // Through `run()`, so a refused Reset shows in the controller's toast.
+  const { run } = useCommand();
 
   const dotColor =
     status === "ready"
@@ -136,7 +139,7 @@ function StatusBar() {
           <Button
             size="xs"
             variant="secondary"
-            onClick={() => reset()}
+            onClick={() => void run("reset", () => reset())}
             className="h-7 px-3 font-mono text-xs bg-red-500/15 border-red-500/20 hover:bg-red-500/25 text-red-400"
           >
             Reset
@@ -212,10 +215,14 @@ export function LingbotWorld2App() {
       <div className="relative h-screen flex flex-col overflow-hidden bg-zinc-950">
         <Header />
         <LingbotWorld2Provider apiUrl={API_URL} jwtToken={fetchToken}>
-          <div className="relative z-10 shrink-0">
-            <StatusBar />
-          </div>
-          <MainContent />
+          {/* Holds the latest command refusal; every command the
+              controller sends goes through its `run()`. */}
+          <CommandProvider>
+            <div className="relative z-10 shrink-0">
+              <StatusBar />
+            </div>
+            <MainContent />
+          </CommandProvider>
         </LingbotWorld2Provider>
       </div>
     </>

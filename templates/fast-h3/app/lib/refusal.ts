@@ -11,7 +11,15 @@
 // This module has no imports, so `node --test` runs its tests without an
 // install.
 
-export type Refusal = { command: string; code: string; reason: string };
+/** `byModel` is false for a failure the SDK raised itself (`INVALID_STATE`,
+ *  `ABORTED`, a timeout): the command did not reach the model, so the model
+ *  did not refuse it. */
+export type Refusal = {
+  command: string;
+  code: string;
+  reason: string;
+  byModel: boolean;
+};
 
 /** The fields of the SDK's `ReactorError` this module reads. */
 export type CommandFailure = {
@@ -35,11 +43,35 @@ const MODEL_CODE = /^[a-z][a-z0-9_]*$/;
 export function refusalOf(command: string, failure: CommandFailure): Refusal {
   const match = COMMAND_FAILURE.exec(failure.message);
   if (match)
-    return { command, code: failure.code || match[2], reason: match[3] };
+    return {
+      command,
+      code: failure.code || match[2],
+      reason: match[3],
+      byModel: true,
+    };
   if (MODEL_CODE.test(failure.code)) {
-    return { command, code: failure.code, reason: GENERIC_REFUSAL };
+    return {
+      command,
+      code: failure.code,
+      reason: GENERIC_REFUSAL,
+      byModel: true,
+    };
   }
-  return { command, code: failure.code, reason: failure.message };
+  return {
+    command,
+    code: failure.code,
+    reason: failure.message,
+    byModel: false,
+  };
+}
+
+/** True for a model's refusal of a command: a `sendCommand` failure in the
+ *  SDK's `command '<name>' failed (<code>): <reason>` wording, or one with a
+ *  model's snake_case code. False for a failure the SDK raised itself
+ *  (`INVALID_STATE`, `ABORTED`, `MESSAGE_TOO_LARGE`, a timeout). */
+export function isModelRefusal(failure: CommandFailure): boolean {
+  if (failure.operation !== "sendCommand") return false;
+  return COMMAND_FAILURE.test(failure.message) || MODEL_CODE.test(failure.code);
 }
 
 /** True for a failure that belongs to `command`. A failure whose message
@@ -49,4 +81,32 @@ export function belongsTo(command: string, failure: CommandFailure): boolean {
   if (failure.operation !== "sendCommand") return false;
   const match = COMMAND_FAILURE.exec(failure.message);
   return !match || match[1] === command;
+}
+
+/** What changes the session error that `useSessionError()` shows. `reset`
+ *  is a new `reactor`; `status` is each connection status it moves through. */
+export type SessionErrorEvent<F extends CommandFailure> =
+  | { kind: "reset" }
+  | { kind: "error"; error: F }
+  | { kind: "status"; status: string };
+
+/** The session error after one event. A model refusal never replaces it;
+ *  the command that was refused shows that. A new connection attempt clears
+ *  it, because the same `reactor` survives disconnect() and connect():
+ *  otherwise the last connection's failure would still show after a
+ *  successful reconnect, and come back as current on the next disconnect. */
+export function nextSessionError<F extends CommandFailure>(
+  current: F | undefined,
+  event: SessionErrorEvent<F>,
+): F | undefined {
+  switch (event.kind) {
+    case "reset":
+      return undefined;
+    case "error":
+      return isModelRefusal(event.error) ? current : event.error;
+    case "status":
+      return event.status === "connecting" || event.status === "ready"
+        ? undefined
+        : current;
+  }
 }

@@ -100,7 +100,9 @@ function showUsage(): void {
   );
   console.log(chalk.white("Examples:"));
   console.log(chalk.white("  create-reactor-app my-app --model=helios"));
-  console.log(chalk.white("  create-reactor-app --model=lingbot my-app"));
+  console.log(
+    chalk.white("  create-reactor-app --model=lingbot-world-2 my-app")
+  );
   console.log(chalk.white("  create-reactor-app --model=helios\n"));
 }
 

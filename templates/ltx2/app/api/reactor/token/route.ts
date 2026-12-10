@@ -11,10 +11,10 @@ const MODEL_NAME = "reactor/ltx2";
 // lifetime, so leave room for a burst of reconnects.
 const MAX_SESSIONS = 10;
 
-// How long we ask Reactor to make the JWT valid for. The server caps
-// this at its configured maximum (currently 6h), so asking for more
-// is harmless — you just get the server max back.
-const TOKEN_LIFETIME_SECONDS = 6 * 60 * 60;
+// How long we ask Reactor to make the JWT valid for (the server caps
+// this at 6h). One hour keeps a memoized token — and its remaining
+// session budget — from outliving a normal visit.
+const TOKEN_LIFETIME_SECONDS = 60 * 60;
 
 // Mint a session-scoped Reactor JWT and return it together with its
 // `expires_at`, so the client can memoize it for exactly its lifetime.

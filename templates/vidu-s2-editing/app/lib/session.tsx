@@ -12,7 +12,6 @@ import {
 } from "react";
 import {
   useViduS2Editing,
-  useViduS2EditingCommandError,
   useViduS2EditingSessionState,
   type FileRef,
   type ViduS2EditingSessionStateMessage,
@@ -26,6 +25,7 @@ import {
   type Phase,
 } from "./edit";
 import { referencesFor, type Reference } from "./library";
+import { useCommand } from "./command";
 
 // The one place the edit flow lives.
 //
@@ -51,6 +51,39 @@ export interface Look {
 
 export type Busy = "connecting" | "starting" | "switching" | "ending" | null;
 
+/** A failure the model reported in `session_state.last_error`. */
+export interface Failure {
+  command: string;
+  code: string;
+  reason: string;
+  origin: string;
+  retryable: boolean;
+  traceID: string | null;
+}
+
+// `last_error` is typed as a plain object; its fields are the documented
+// `command_error` payload.
+export function failureOf(error: Record<string, unknown> | null): Failure | null {
+  if (!error) return null;
+  const text = (key: string) =>
+    typeof error[key] === "string" ? (error[key] as string) : "";
+  return {
+    command: text("command") || "session",
+    code: text("code"),
+    reason: text("reason"),
+    origin: text("origin"),
+    retryable: error.retryable === true,
+    traceID: text("trace_id") || null,
+  };
+}
+
+/** Tells one failure from the next, since every snapshot is a new object. */
+export function failureKey(failure: Failure | null): string | null {
+  return failure
+    ? `${failure.command}|${failure.code}|${failure.traceID}|${failure.reason}`
+    : null;
+}
+
 interface SessionValue {
   status: string;
   snapshot: ViduS2EditingSessionStateMessage | null;
@@ -59,11 +92,14 @@ interface SessionValue {
   camera: MediaStream | null;
   sourceVideo: RefObject<HTMLVideoElement | null>;
   look: Look;
-  /** A switch sent but not yet safe: the editor refuses one ~4 s later. */
+  /** A switch sent but not yet safe: the editor can fail one ~4 s later. */
   pending: Look | null;
   notice: string | null;
   busy: Busy;
   lastEdit: { reason: string; seconds: number } | null;
+  /** An accepted switch the editor could not apply. */
+  switchFailure: Failure | null;
+  dismissSwitchFailure: () => void;
   chooseSource: (source: Source) => void;
   chooseLook: (look: Look) => void;
   uploadLook: (file: File, editingType: EditingType) => void;
@@ -82,7 +118,7 @@ export function useSession(): SessionValue {
 // A connected session bills whether or not an edit is running.
 const IDLE_DISCONNECT_MS = 2 * 60_000;
 const FIRST_SNAPSHOT_TIMEOUT_MS = 15_000;
-// A switch the editor cannot apply is refused about 4 s after its reply.
+// A switch the editor cannot apply fails about 4 s after its reply.
 const SWITCH_SETTLE_MS = 6_000;
 
 export function lookFromReference(reference: Reference): Look {
@@ -129,6 +165,9 @@ export function SessionProvider({
   // ref so they stay stable, and an effect cleanup never fires mid-edit.
   const modelRef = useRef(live);
   modelRef.current = live;
+  // Every command goes through `run()`, which reads a refusal off the call
+  // that was refused and hands it to <CommandError />.
+  const { run } = useCommand();
 
   const [snapshot, setSnapshot] =
     useState<ViduS2EditingSessionStateMessage | null>(null);
@@ -139,6 +178,7 @@ export function SessionProvider({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [lastEdit, setLastEdit] = useState<SessionValue["lastEdit"]>(null);
+  const [switchFailure, setSwitchFailure] = useState<Failure | null>(null);
 
   const phase = status === "ready" ? phaseOf(snapshot) : null;
 
@@ -157,7 +197,13 @@ export function SessionProvider({
   // Uploads belong to a session, so the cache is cleared on disconnect.
   const uploadsRef = useRef(new Map<string, Promise<FileRef>>());
   const firstSnapshotRef = useRef<(() => void) | null>(null);
-  const switchRef = useRef<{ next: Look; previous: Look; timer: number } | null>(null);
+  const switchRef = useRef<{
+    next: Look;
+    previous: Look;
+    timer: number;
+    /** `last_error` as it stood when the switch went out. */
+    errorBefore: string | null;
+  } | null>(null);
   const runStartedAtRef = useRef<number | null>(null);
   const endingSessionRef = useRef(false);
   const startingRef = useRef(false);
@@ -186,6 +232,7 @@ export function SessionProvider({
 
   useEffect(() => {
     if (status !== "ready") setSnapshot(null);
+    if (status !== "ready") setSwitchFailure(null);
     if (status === "disconnected") {
       uploadsRef.current.clear();
       publishedRef.current = null;
@@ -355,27 +402,34 @@ export function SessionProvider({
       settleSwitch();
       const previous = lookRef.current;
       setNotice(null);
+      setSwitchFailure(null);
       setBusy("switching");
       setPending(next);
       try {
         const image = await upload(next);
         if (generation !== operationGenerationRef.current) return;
-        const reply = await modelRef.current.switchReference(
-          referenceParams(next.editingType, image),
+        const errorBefore = failureKey(
+          failureOf(snapshotRef.current?.last_error ?? null),
+        );
+        const outcome = await run("switch_reference", () =>
+          modelRef.current.switchReference(
+            referenceParams(next.editingType, image),
+          ),
         );
         if (generation !== operationGenerationRef.current) return;
-        if (!reply) {
-          // Refused outright; the reason arrives as a command_error.
+        if (!outcome.ok) {
+          // Refused outright; <CommandError /> shows the refusal.
           setPending(null);
           return;
         }
         setLook(next);
         // Keep the switch provisional until the editor has had time to
-        // refuse it. A refusal restores the previous look (below).
+        // fail it. A failure restores the previous look (below).
         switchRef.current = {
           next,
           previous,
           timer: window.setTimeout(settleSwitch, SWITCH_SETTLE_MS),
+          errorBefore,
         };
       } catch (error) {
         if (generation !== operationGenerationRef.current) return;
@@ -385,7 +439,7 @@ export function SessionProvider({
         if (generation === operationGenerationRef.current) setBusy(null);
       }
     },
-    [upload, settleSwitch],
+    [upload, settleSwitch, run],
   );
 
   const chooseLook = useCallback(
@@ -416,21 +470,24 @@ export function SessionProvider({
     [chooseLook],
   );
 
-  // ── Refusals ─────────────────────────────────────────────────────────────
-
-  useViduS2EditingCommandError((error) => {
-    if (error.command === "switch_reference" && switchRef.current) {
-      // The editor could not apply the switch; the previous reference and
-      // scenario are still in effect, and the edit keeps running.
-      const { previous } = switchRef.current;
-      settleSwitch();
-      setLook(previous);
-    }
-    if (error.command === "start_edit") {
-      unpublishInput();
-      runStartedAtRef.current = null;
-    }
-  });
+  // ── A switch that fails after its reply ──────────────────────────────────
+  //
+  // `reference_switched` only says the model sent the switch on. When the
+  // editor cannot apply it, no call is waiting any more: the model records
+  // the failure in `session_state.last_error` (and `editing_type` returns to
+  // its previous value). A new `switch_reference` failure there while a
+  // switch is provisional means the previous reference and scenario are
+  // still in effect, and the edit keeps running.
+  const lastError = snapshot?.last_error ?? null;
+  useEffect(() => {
+    const current = switchRef.current;
+    const failure = failureOf(lastError);
+    if (!current || failure?.command !== "switch_reference") return;
+    if (failureKey(failure) === current.errorBefore) return;
+    settleSwitch();
+    setLook(current.previous);
+    setSwitchFailure(failure);
+  }, [lastError, settleSwitch]);
 
   // ── The edit ─────────────────────────────────────────────────────────────
 
@@ -447,7 +504,8 @@ export function SessionProvider({
       editActive(phaseOf(snapshotRef.current));
     try {
       if (active) {
-        const ended = await modelRef.current.endEdit();
+        const outcome = await run("end_edit", () => modelRef.current.endEdit());
+        const ended = outcome.ok ? outcome.reply : undefined;
         if (ended) {
           setLastEdit((current) => current ?? {
             reason: ended.end_reason ?? "ended_by_client",
@@ -471,7 +529,7 @@ export function SessionProvider({
       setBusy(null);
       endingSessionRef.current = false;
     }
-  }, [onDisconnected, settleSwitch, unpublishInput]);
+  }, [onDisconnected, settleSwitch, unpublishInput, run]);
 
   const startEdit = useCallback(async () => {
     if (startingRef.current || endingSessionRef.current) return;
@@ -484,6 +542,7 @@ export function SessionProvider({
     const cancelled = () => generation !== operationGenerationRef.current;
     setNotice(null);
     setLastEdit(null);
+    setSwitchFailure(null);
     try {
       const track = await inputTrack();
       if (cancelled()) return;
@@ -500,10 +559,12 @@ export function SessionProvider({
         // client. Ask for the same snapshot directly rather than treating a
         // missed broadcast as a failed session.
         if (firstSnapshotRef.current) {
-          void modelRef.current.getState().then((initial) => {
-            if (initial && !cancelled() && firstSnapshotRef.current)
-              acceptSnapshot(initial);
-          }).catch(() => undefined);
+          void run("get_state", () => modelRef.current.getState()).then(
+            (initial) => {
+              if (initial.ok && initial.reply && !cancelled() && firstSnapshotRef.current)
+                acceptSnapshot(initial.reply);
+            },
+          ).catch(() => undefined);
         }
         await Promise.race([
           first,
@@ -523,9 +584,19 @@ export function SessionProvider({
       const image = await upload(lookRef.current);
       if (cancelled()) return;
       runStartedAtRef.current = Date.now();
-      await modelRef.current.startEdit(
-        referenceParams(lookRef.current.editingType, image),
+      const started = await run(
+        "start_edit",
+        () =>
+          modelRef.current.startEdit(
+            referenceParams(lookRef.current.editingType, image),
+          ),
+        { expectsReply: false },
       );
+      if (!started.ok) {
+        // Refused, so no edit began: nothing else unpublishes the source.
+        unpublishInput();
+        runStartedAtRef.current = null;
+      }
     } catch (error) {
       if (cancelled()) return;
       unpublishInput();
@@ -540,7 +611,7 @@ export function SessionProvider({
         setBusy(null);
       }
     }
-  }, [acceptSnapshot, endSession, inputTrack, publishInput, upload, unpublishInput]);
+  }, [acceptSnapshot, endSession, inputTrack, publishInput, upload, unpublishInput, run]);
 
   // ── Closing an idle session ──────────────────────────────────────────────
 
@@ -569,6 +640,8 @@ export function SessionProvider({
         notice,
         busy,
         lastEdit,
+        switchFailure,
+        dismissSwitchFailure: () => setSwitchFailure(null),
         chooseSource,
         chooseLook,
         uploadLook,

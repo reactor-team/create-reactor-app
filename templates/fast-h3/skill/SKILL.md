@@ -255,7 +255,7 @@ This and `app/lib/command.tsx` are the **only places** in the app where
 importing from `@reactor-team/js-sdk` directly is idiomatic rather than a
 smell. The typed
 package carries `requestClip` and `downloadClipAsFile` on its hook, but
-deliberately re-exports none of the components or `RecordingError`, because
+deliberately re-exports none of the clip components, because
 none of them depend on model identity. The rule for anything else you add: if
 it needs this model's events, messages, or commands, take it from the typed
 package; if the same code would work against any model, the base SDK is fine.
@@ -267,9 +267,9 @@ The shape, in five parts:
 2. Read `requestClip` off `useReactor((s) => s.requestClip)`. `useReactor`
    works inside the typed provider because that provider wraps
    `<ReactorProvider>` internally.
-3. Catch `RecordingError` and surface `code` / `reason` inline. Its typed
-   reasons are `DISCONNECTED`, `RECORDER_DISABLED`, `INVALID_DURATION`, and
-   `REQUEST_TIMEOUT`.
+3. Catch `ReactorError` (the error `requestClip` rejects with) and surface
+   `code` / `message` inline. Codes you will see include `DISCONNECTED`,
+   `RECORDER_DISABLED`, and `REQUEST_TIMEOUT`.
 4. Compose the modal from `<ClipPlayer>` and `<ClipDownloadButton>`, both of
    which take `onError` / `onSuccess`. They operate on a `Clip` value alone, so
    the modal survives a disconnect.

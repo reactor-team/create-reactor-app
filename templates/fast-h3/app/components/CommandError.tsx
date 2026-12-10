@@ -13,7 +13,8 @@ export function CommandError() {
   return (
     <div className="flex items-start justify-between gap-2 rounded-xl border border-red-900/60 bg-red-950/40 p-3 text-xs text-red-300">
       <p>
-        <span className="font-mono">{refusal.command}</span> refused:{" "}
+        <span className="font-mono">{refusal.command}</span>{" "}
+        {refusal.byModel ? "refused" : "failed"}:{" "}
         {refusal.reason}
       </p>
       <button

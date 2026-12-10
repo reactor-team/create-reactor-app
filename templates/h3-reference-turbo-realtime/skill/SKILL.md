@@ -1,6 +1,6 @@
 ---
 name: h3-reference-turbo-realtime
-description: Extend the H3 Reference Turbo Realtime starter — a queue-and-player app where every clip is conditioned on one to nine reference images. Covers the reference contract, the queue contract, continuation between clips, the typed SDK, and the auth shape.
+description: Extend the H3 Reference Turbo Realtime starter — a queue-and-player app where each clip takes zero to nine reference images; omit both reference fields for a prompt-only clip. Covers the reference contract, the queue contract, continuation between clips, the typed SDK, and the auth shape.
 ---
 
 # Extending H3 Reference Turbo Realtime
@@ -57,7 +57,7 @@ Three templates run on H3-family models. They are not interchangeable.
 
 | Template                    | Model                                            | Shape                                                                     |
 | --------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------- |
-| `h3-reference-turbo-realtime` (this one) | `reactor/h3-reference-to-video-turbo-realtime`   | One browser drives its own session. Every clip needs reference images.    |
+| `h3-reference-turbo-realtime` (this one) | `reactor/h3-reference-to-video-turbo-realtime`   | One browser drives its own session. Zero to nine reference images per clip. |
 | `h3-livestream`             | `reactor/h3-reference-to-video-turbo-realtime`   | A Python streamer holds the session; many viewers watch over LiveKit.     |
 | `fast-h3`                   | `reactor/fast-h3`                                | A **different model**. Text, `starting_frame`, or `ending_frame`. No references. |
 
@@ -67,8 +67,8 @@ reading the schema goes wrong.
 
 ## The model in three sentences
 
-Each `enqueue` pairs a prompt with one to nine reference images and returns a
-clip id. The clip builds in the background, and `clip_generated` announces
+Each `enqueue` pairs a prompt with zero to nine reference images (omit both
+reference fields for a prompt-only clip) and returns a clip id. The clip builds in the background, and `clip_generated` announces
 when it has moved to the ready queue. Playback is a separate step: `play` a
 ready clip, or turn on autoplay and let ready clips start whenever the output
 is idle.
@@ -86,8 +86,12 @@ is idle.
 
 This is the model's whole point, and the part with a real trap in it.
 
-- **Every clip needs one to nine references.** There is no text-only path. An
-  empty list, or more than nine, is refused.
+- **Zero to nine references; omit both for a prompt-only clip.** Leave out
+  `reference_image` and `reference_images`, or send an empty list, and the clip
+  is generated from the prompt alone. More than nine is refused. This
+  template's composer still asks for at least one image (`draftProblem` in
+  `app/lib/shot.ts`), because its modes are built around references; remove
+  that check to offer prompt-only clips.
 - **Order is meaning.** The first image is `Picture 1` in the prompt, the
   second `Picture 2`. `ReferenceSlot` puts that badge on the thumbnail itself,
   so the binding is visible rather than explained in a paragraph nobody reads.
@@ -105,10 +109,16 @@ come:
 
 ```ts
 await enqueue({ prompt, reference_image: ref }); // one
-await enqueue({ prompt, reference_images: refs }); // one to nine
+await enqueue({ prompt, reference_images: refs }); // up to nine
 ```
 
 Send exactly one of the two. The model refuses a request carrying both.
+
+The model also takes up to three reference audio clips the same way, as
+`reference_audio` or `reference_audios`: WAV, MP3, AAC/M4A, OGG/Opus, FLAC or
+WebM, 2–15 seconds each, named `Audio 1`, `Audio 2`, … in the prompt with
+their role stated. Audio must come with at least one reference image (or a
+`continue_from_clip_id`). This template uploads images only.
 
 This needs no conversion, but it is worth knowing why, because older code
 carries one. Until `@reactor-team/js-sdk` 3.0.2 the SDK only lifted uploads out
@@ -171,8 +181,8 @@ model's published schema and installed like any other dependency. Write no
 wire strings by hand: a hand-built command name or field drifts from the
 deployed model, which is the defect the typed packages exist to prevent.
 
-The package version tracks the model release, so `0.3.0` here describes the
-`0.3.0` release on the API. Upgrading it is how you pick up a schema change.
+The package version tracks the model release, so `0.7.2` here describes the
+`0.7.2` release on the API. Upgrading it is how you pick up a schema change.
 
 `app/lib/model.ts` maps its symbols to short names
 (`useH3ReferenceToVideoTurboRealtimeStateUpdate` → `useH3StateUpdate`) and adds
@@ -330,7 +340,7 @@ file into another template unchanged.
   `status !== "ready"`.
 - New commands go through `run()` and are awaited; refusals surface in
   `CommandError`, never in the connection status.
-- Anything touching references still sends one to nine, in order, through the
-  right path for one versus many.
+- Anything touching references still sends zero to nine, in order, through the
+  right path for one versus many; omit both for a prompt-only clip.
 - Run the app: connect, queue a multi-reference clip, play it, then disconnect
   mid-run and reconnect to confirm no stale snapshot survives.

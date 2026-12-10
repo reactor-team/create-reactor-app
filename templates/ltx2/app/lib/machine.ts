@@ -28,7 +28,7 @@ export type TransportCommand = "start" | "pause" | "resume" | "stop" | "reset";
  * Which commands the session would accept right now.
  *
  * The model answers this itself, in `state_update.valid_commands`, and it is
- * authoritative: anything absent from the list comes back as `command_error`.
+ * authoritative: the model refuses anything absent from the list.
  * So this function does not reproduce the state machine, it just adds the one
  * thing the snapshot cannot know — whether there is a session at all.
  *

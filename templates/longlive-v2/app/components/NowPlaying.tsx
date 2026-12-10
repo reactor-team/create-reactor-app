@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLongliveV2, useLongliveV2State } from "@reactor-models/longlive-v2";
 import type { LongliveV2StateMessage } from "@reactor-models/longlive-v2";
+import { useCommand } from "../lib/command";
 import { useStoryboard, SCENE_BUDGET } from "../lib/storyboard-store";
 import { cn, Panel, Button, IconButton, Icon } from "./ui";
 
@@ -12,6 +13,7 @@ import { cn, Panel, Button, IconButton, Icon } from "./ui";
 // composer starts fresh.
 export function NowPlaying() {
   const { status, pause, resume, reset } = useLongliveV2();
+  const { run } = useCommand();
   const clearStoryboard = useStoryboard((s) => s.clear);
   const [snapshot, setSnapshot] = useState<LongliveV2StateMessage | null>(null);
 
@@ -28,8 +30,8 @@ export function NowPlaying() {
   const remaining = Math.max(0, SCENE_BUDGET - sceneChunk);
 
   async function onReset() {
-    await reset();
-    clearStoryboard();
+    const outcome = await run("reset", reset);
+    if (outcome.ok) clearStoryboard();
   }
 
   return (
@@ -67,7 +69,7 @@ export function NowPlaying() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => resume()}
+            onClick={() => void run("resume", resume)}
             leadingIcon={<Icon name="play" />}
             className="flex-1"
           >
@@ -77,7 +79,7 @@ export function NowPlaying() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => pause()}
+            onClick={() => void run("pause", pause)}
             leadingIcon={<Icon name="pause" />}
             className="flex-1"
           >

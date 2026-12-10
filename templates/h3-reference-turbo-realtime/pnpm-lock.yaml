@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@reactor-models/h3-reference-to-video-turbo-realtime':
-        specifier: ^0.3.0
-        version: 0.3.0(react@19.2.8)
+        specifier: ^0.7.2
+        version: 0.7.2(react@19.2.8)
       '@reactor-team/js-sdk':
         specifier: ^3.0.2
         version: 3.0.2(react@19.2.8)
@@ -271,8 +271,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@reactor-models/h3-reference-to-video-turbo-realtime@0.3.0':
-    resolution: {integrity: sha512-cNQQrnmNUrRbhia2mIkuNxZr1tEmmIMZEiqt7MD8Fy2S7M7BeCdvIheaTgyWODJ/k71RMvTjquS5qyuVwqlpjA==}
+  '@reactor-models/h3-reference-to-video-turbo-realtime@0.7.2':
+    resolution: {integrity: sha512-IalD4VS7RkWq45fu1wLp4GcnszCO0Jq+3EUfTAYl/hbJBkAR4rKnUPa/OPNT5cIn9gNaXHJrq/JlDv8TDdc/Ow==}
     peerDependencies:
       react: '>=18'
 
@@ -778,7 +778,7 @@ snapshots:
   '@next/swc-win32-x64-msvc@15.5.29':
     optional: true
 
-  '@reactor-models/h3-reference-to-video-turbo-realtime@0.3.0(react@19.2.8)':
+  '@reactor-models/h3-reference-to-video-turbo-realtime@0.7.2(react@19.2.8)':
     dependencies:
       '@reactor-team/js-sdk': 3.0.2(react@19.2.8)
       react: 19.2.8

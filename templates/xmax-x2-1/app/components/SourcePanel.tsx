@@ -1,6 +1,7 @@
 "use client";
 
 import { useXmaxX21 } from "@reactor-models/xmax-x2-1";
+import { useCommand } from "@/app/lib/command";
 import type { XmaxX21SourceMode } from "@/app/lib/types";
 import { Button, Panel, SegmentedToggle } from "./ui";
 import { ImagePicker } from "./ImagePicker";
@@ -40,6 +41,7 @@ export function SourcePanel({
   onTrack: (track: MediaStreamTrack | null) => void;
 }) {
   const { reset, status } = useXmaxX21();
+  const { run } = useCommand();
   const ready = status === "ready";
 
   const handleModeChange = (m: XmaxX21SourceMode) => {
@@ -92,7 +94,7 @@ export function SourcePanel({
             variant="secondary"
             size="sm"
             disabled={!ready}
-            onClick={() => reset()}
+            onClick={() => void run("reset", reset, { expectsReply: false })}
           >
             Reset
           </Button>

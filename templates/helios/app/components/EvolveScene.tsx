@@ -6,6 +6,7 @@ import {
   useHeliosState,
   type HeliosStateMessage,
 } from "@reactor-models/helios";
+import { useCommand } from "../lib/command";
 import { findSceneForPrompt } from "../lib/prompts";
 
 // Live-phase panel that lets the user "evolve the scene" by clicking
@@ -25,6 +26,7 @@ import { findSceneForPrompt } from "../lib/prompts";
 // chunk, no restart, the scene continues from where it left off.
 export function EvolveScene() {
   const { status, setPrompt } = useHelios();
+  const { run } = useCommand();
   const [snapshot, setSnapshot] = useState<HeliosStateMessage | null>(null);
 
   useHeliosState((msg) => setSnapshot(msg));
@@ -52,7 +54,11 @@ export function EvolveScene() {
           return (
             <button
               key={evolution.title}
-              onClick={() => setPrompt({ prompt: evolution.text })}
+              onClick={() =>
+                void run("set_prompt", () =>
+                  setPrompt({ prompt: evolution.text }),
+                )
+              }
               disabled={active}
               className={`group rounded-md border p-2 text-left transition-colors ${
                 active

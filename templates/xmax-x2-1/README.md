@@ -50,6 +50,8 @@ The full `state_update` snapshot drives the workspace. `null` means no prompt ha
 | [app/XmaxX21App.tsx](app/XmaxX21App.tsx)                                     | Typed provider, memoized JWT resolver, workspace and lifecycle |
 | [app/api/reactor/token/route.ts](app/api/reactor/token/route.ts)             | Server-side scoped token exchange                              |
 | [app/lib/state.ts](app/lib/state.ts)                                         | Projects snapshots into workspace state                        |
+| [app/lib/command.tsx](app/lib/command.tsx)                                   | `run()`: sends a command and reads its refusal off the call    |
+| [app/components/CommandError.tsx](app/components/CommandError.tsx)           | Shows the latest refused command and the model's reason        |
 | [app/components/useSourcePublisher.ts](app/components/useSourcePublisher.ts) | Serializes source-track publication                            |
 | [app/components/SourcePanel.tsx](app/components/SourcePanel.tsx)             | Source selection, frame policy, Reset                          |
 | [app/components/Stage.tsx](app/components/Stage.tsx)                         | Original and edited video panes                                |

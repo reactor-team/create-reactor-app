@@ -68,9 +68,16 @@ before adding a folder. The rules that matter most often:
   SDK raises a `ReactorError` from `send_command`. Read it off the call, not
   off a `command_error` listener, and never show it through the connection
   status — the SDK's `lastError` holds refusals as well as connection
-  failures. The H3 templates carry `app/lib/command.tsx` (`run()`) for this,
-  with a generic refusal for a reply-declaring call that resolves `undefined`
-  with no failure attached.
+  failures. Templates carry `app/lib/command.tsx` (`run()`) for this, with
+  a generic refusal for a reply-declaring call that resolves `undefined` with
+  no failure attached, and `useSessionError()` for a connection status that
+  skips refusals. Copy `templates/fast-h3/app/lib/command.tsx`, with its
+  `app/lib/refusal.ts` and its two tests (`refusal.test.mjs`,
+  `session-error.test.mjs`), into a new template rather than writing
+  another. The copies in `helios`, `vidu-s2-avatar`, `vidu-s2-editing`,
+  `visko-orbis-stable` and `visko-orbis-dynamic` also read `command_error`,
+  because those models still report a refusal only that way; do not copy
+  that part into a new template.
 - **Model-specific code comes from the typed `@reactor-models/*` package.** The
   deliberate exceptions are `SnapClip.tsx` and `app/lib/command.tsx`, which
   reads command failures off the base SDK's `error` event. Both are
