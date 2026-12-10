@@ -163,6 +163,7 @@ export function useCommand(): CommandValue {
  *  (`INVALID_STATE`, `ABORTED`, `MESSAGE_TOO_LARGE`, a timeout). */
 export function useSessionError(): ReactorError | undefined {
   const reactor = useReactor((s) => s.internal.reactor);
+  const status = useReactor((s) => s.status);
   const [error, setError] = useState<ReactorError | undefined>(undefined);
   useEffect(() => {
     setError(undefined);
@@ -172,5 +173,11 @@ export function useSessionError(): ReactorError | undefined {
     reactor.on("error", onError);
     return () => reactor.off("error", onError);
   }, [reactor]);
+  // The same `reactor` survives disconnect() and connect(), so a new attempt
+  // clears the last connection's failure. Otherwise it would still show after
+  // a successful reconnect, and come back as current on the next disconnect.
+  useEffect(() => {
+    if (status === "connecting" || status === "ready") setError(undefined);
+  }, [status]);
   return error;
 }
