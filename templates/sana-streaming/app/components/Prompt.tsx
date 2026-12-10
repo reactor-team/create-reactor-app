@@ -10,7 +10,6 @@ import { PROMPT_EXAMPLES } from "../lib/examples";
 // boundary (about one chunk later). The parent keys this component on the
 // reset nonce, so a model generation_reset remounts it and clears the draft.
 export function Prompt({ currentPrompt }: { currentPrompt: string | null }) {
-  // docs:start apply-prompt
   const { setPrompt, status } = useSanaStreaming();
   const [text, setText] = useState("");
 
@@ -19,7 +18,6 @@ export function Prompt({ currentPrompt }: { currentPrompt: string | null }) {
     if (!ready) return;
     void setPrompt({ prompt });
   };
-  // docs:end apply-prompt
   const applyPreset = (prompt: string) => {
     setText(prompt);
     apply(prompt);

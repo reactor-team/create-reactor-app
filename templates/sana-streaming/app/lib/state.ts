@@ -1,4 +1,3 @@
-// docs:start state-reducer
 import type { SanaStreamingStateMessage } from "@reactor-models/sana-streaming";
 import type { SanaState } from "./types";
 
@@ -24,7 +23,6 @@ export function reduce(
   );
   return changed ? next : state;
 }
-// docs:end state-reducer
 
 // Typed slice of useSanaStreaming() the start flow needs.
 interface StartControls {

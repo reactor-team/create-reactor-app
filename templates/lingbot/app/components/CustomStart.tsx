@@ -38,10 +38,8 @@ export function CustomStart() {
   if (status === "ready" && snapshot?.started) return null;
 
   const ready = status === "ready";
-  // docs:start custom-start-readiness
   const hasPrompt = snapshot?.has_prompt === true || text.trim().length > 0;
   const hasImage = snapshot?.has_image === true;
-  // docs:end custom-start-readiness
 
   async function uploadCustomImage(file: File) {
     setImageBusy(file.name);
