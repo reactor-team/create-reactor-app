@@ -19,7 +19,7 @@ export function CommandError() {
     <div className="rounded-lg border border-red-900/50 bg-red-950/20 p-3">
       <div className="flex items-start justify-between gap-2">
         <span className="text-[10px] uppercase tracking-wider text-red-500">
-          {refusal.command} failed
+          {refusal.command} {refusal.byModel ? "refused" : "failed"}
         </span>
         <button
           onClick={dismiss}

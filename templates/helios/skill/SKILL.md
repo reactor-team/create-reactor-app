@@ -424,7 +424,7 @@ export function CommandError() {
   if (!refusal) return null;
   return (
     <div className="error">
-      {refusal.command} failed: {refusal.reason}
+      {refusal.command} {refusal.byModel ? "refused" : "failed"}: {refusal.reason}
       <button onClick={dismiss}>✕</button>
     </div>
   );

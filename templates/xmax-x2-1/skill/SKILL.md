@@ -82,7 +82,7 @@ Clear every new local snapshot on disconnect. Gate live UI with connection statu
 | `setReferenceImage({ reference_image })` | `set_reference_image` | Decoded dimensions, or `undefined` on refusal     |
 | `reset()`                                | `reset`               | Bodyless completion; confirm state from snapshot  |
 
-Await commands whose results drive a following step. The frame sampler sends each window without waiting for the previous answer so input remains tied to the source clock; each send still goes through `run()`, so a refused window shows the model's reason.
+Await commands whose results drive a following step. The frame sampler sends one window at a time through `run()`, so a refused window shows the model's reason: `run()` needs one `set_pointers` call in flight to tell whose refusal is whose. A window that comes up while a send is pending is skipped, and the next tick sends a newer one. A release (`final`) is never dropped; it waits for the pending send.
 
 ```ts
 const { run } = useCommand(); // app/lib/command.tsx
