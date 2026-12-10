@@ -29,12 +29,13 @@ export function DirectingControls() {
 
   // `instruct` resolves with the upstream acceptance ack. A refused
   // instruction never reaches `travelState.user_instructions`, so keep the
-  // text in the box and say so instead of clearing it as if it landed.
+  // text in the box and say so instead of clearing it as if it landed. A send
+  // that gets no ack resolves undefined, which counts as not accepted.
   const send = () => {
     if (!text.trim()) return;
     run(() =>
-      instruct(text.trim()).then(({ accepted }) => {
-        if (accepted) setText("");
+      instruct(text.trim()).then((reply) => {
+        if (reply?.accepted) setText("");
         else setError("Instruction not accepted.");
       }),
     );
