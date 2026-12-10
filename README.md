@@ -43,7 +43,7 @@ The model argument is required. If you omit the project name, you will be prompt
 npx create-reactor-app my-app --model=helios
 
 # Flag first, project name after
-npx create-reactor-app --model=lingbot my-app
+npx create-reactor-app --model=lingbot-world-2 my-app
 
 # Project name omitted — you will be prompted for it
 npx create-reactor-app --model=helios
