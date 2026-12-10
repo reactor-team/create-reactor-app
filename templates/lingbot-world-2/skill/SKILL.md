@@ -265,6 +265,8 @@ One consequence worth a warning: **a sustained vertical `hold` (jump or crouch `
 
 The single send site is `sendCameraPoseChunk()`, called on every `chunk_complete` (and once when a control engages). Mouse-look, roll, orbit, joystick, jump arcs, and crouch dips all deposit their intent into refs, and that one function composes them into the next chunk's pose — rotation (`rx,ry,rz`) and horizontal translation (`tx,tz`) uniform across the 3 steps, only `ty` authored per-step. When nothing is active it sends an empty pose once, handing rotation back to the arrow keys and translation back to WASD. **Never add a second `setCameraPose` call site** — two senders per chunk means the second overwrites the first.
 
+`sendCameraPoseChunk()` hands each pose to `sendPose()`, which keeps **one `set_camera_pose` call in flight**. `run()` ties a failure to its call through the command's error event, so two overlapping calls could both take the same failure. A pose composed while a call is in flight waits; a newer one replaces it, so only the latest pose goes next. The latest pose always goes out, the empty release pose (`[]`) included.
+
 If you add a new motion (a dodge, a lean, a head-bob), follow the jump-arc shape: author it as a per-step intent pattern, store it in a ref, consume it inside `sendCameraPoseChunk()`, and advance/expire it on `chunk_complete`.
 
 ## Jump and crouch — the button → event model

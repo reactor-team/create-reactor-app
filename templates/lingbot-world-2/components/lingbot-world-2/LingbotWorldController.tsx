@@ -922,6 +922,31 @@ export function LingbotWorldController({ className }: { className?: string }) {
 
   // ---- Native camera-pose layer (mouse-look + jump) ----
 
+  // Keep one set_camera_pose call in flight: run() ties a failure to its call
+  // through the command's error event, so two overlapping calls could both take
+  // the same failure. A pose sent while one is in flight waits, and a newer one
+  // replaces it. The latest pose, the release ([]) included, always goes out.
+  const poseBusyRef = useRef(false);
+  const pendingPoseRef = useRef<number[] | null>(null);
+  const sendPose = useCallback(
+    (camera_pose: number[]) => {
+      if (poseBusyRef.current) {
+        pendingPoseRef.current = camera_pose;
+        return;
+      }
+      poseBusyRef.current = true;
+      void send("set_camera_pose", () => lw2.setCameraPose({ camera_pose }), {
+        expectsReply: false,
+      }).finally(() => {
+        poseBusyRef.current = false;
+        const next = pendingPoseRef.current;
+        pendingPoseRef.current = null;
+        if (next) sendPose(next);
+      });
+    },
+    [send],
+  );
+
   // Send one per-frame camera-pose DELTA for the next chunk, reflecting input
   // accumulated since the last send. Called on every chunk_complete (and once
   // when a control engages). When nothing is active, send [] once to hand
@@ -958,11 +983,7 @@ export function LingbotWorldController({ className }: { className?: string }) {
       arrowLooking;
     if (!active) {
       if (poseSentActiveRef.current) {
-        void send(
-          "set_camera_pose",
-          () => lw2.setCameraPose({ camera_pose: [] }),
-          { expectsReply: false },
-        );
+        sendPose([]);
         poseSentActiveRef.current = false;
       }
       pendingDYawRef.current = 0;
@@ -1025,11 +1046,9 @@ export function LingbotWorldController({ className }: { className?: string }) {
         : uniformCrouchTy;
       camera_pose.push(rx, ry, rz, tx, jumpTy + crouchTy, tz);
     }
-    void send("set_camera_pose", () => lw2.setCameraPose({ camera_pose }), {
-      expectsReply: false,
-    });
+    sendPose(camera_pose);
     poseSentActiveRef.current = true;
-  }, [send]);
+  }, [sendPose]);
   useEffect(() => {
     sendCameraPoseChunkRef.current = sendCameraPoseChunk;
   }, [sendCameraPoseChunk]);
