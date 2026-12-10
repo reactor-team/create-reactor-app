@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useReducer,
   useState,
   type ReactNode,
 } from "react";
@@ -13,7 +14,7 @@ import { useReactor, type ReactorError } from "@reactor-team/js-sdk";
 import {
   belongsTo,
   GENERIC_REFUSAL,
-  isModelRefusal,
+  nextSessionError,
   refusalFromMessage,
   refusalOf,
   type ModelMessage,
@@ -167,20 +168,20 @@ export function useCommand(): CommandValue {
 export function useSessionError(): ReactorError | undefined {
   const reactor = useReactor((s) => s.internal.reactor);
   const status = useReactor((s) => s.status);
-  const [error, setError] = useState<ReactorError | undefined>(undefined);
+  const [error, dispatch] = useReducer(
+    nextSessionError<ReactorError>,
+    undefined,
+  );
   useEffect(() => {
-    setError(undefined);
-    const onError = (next: ReactorError) => {
-      if (!isModelRefusal(next)) setError(next);
-    };
+    dispatch({ kind: "reset" });
+    const onError = (next: ReactorError) =>
+      dispatch({ kind: "error", error: next });
     reactor.on("error", onError);
     return () => reactor.off("error", onError);
   }, [reactor]);
-  // The same `reactor` survives disconnect() and connect(), so a new attempt
-  // clears the last connection's failure. Otherwise it would still show after
-  // a successful reconnect, and come back as current on the next disconnect.
+  // refusal.ts (nextSessionError) says why a new attempt clears it.
   useEffect(() => {
-    if (status === "connecting" || status === "ready") setError(undefined);
+    dispatch({ kind: "status", status });
   }, [status]);
   return error;
 }

@@ -82,3 +82,31 @@ export function belongsTo(command: string, failure: CommandFailure): boolean {
   const match = COMMAND_FAILURE.exec(failure.message);
   return !match || match[1] === command;
 }
+
+/** What changes the session error that `useSessionError()` shows. `reset`
+ *  is a new `reactor`; `status` is each connection status it moves through. */
+export type SessionErrorEvent<F extends CommandFailure> =
+  | { kind: "reset" }
+  | { kind: "error"; error: F }
+  | { kind: "status"; status: string };
+
+/** The session error after one event. A model refusal never replaces it;
+ *  the command that was refused shows that. A new connection attempt clears
+ *  it, because the same `reactor` survives disconnect() and connect():
+ *  otherwise the last connection's failure would still show after a
+ *  successful reconnect, and come back as current on the next disconnect. */
+export function nextSessionError<F extends CommandFailure>(
+  current: F | undefined,
+  event: SessionErrorEvent<F>,
+): F | undefined {
+  switch (event.kind) {
+    case "reset":
+      return undefined;
+    case "error":
+      return isModelRefusal(event.error) ? current : event.error;
+    case "status":
+      return event.status === "connecting" || event.status === "ready"
+        ? undefined
+        : current;
+  }
+}
