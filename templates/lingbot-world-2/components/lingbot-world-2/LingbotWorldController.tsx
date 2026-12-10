@@ -1408,6 +1408,7 @@ export function LingbotWorldController({ className }: { className?: string }) {
 
   // ---- Prompt handlers ----
 
+  // docs:start hold-keys
   const holdPress = useCallback(
     (slot: number) => {
       const events = sceneRef.current?.events;
@@ -1430,6 +1431,7 @@ export function LingbotWorldController({ className }: { className?: string }) {
     },
     [recomputePromptAndSend],
   );
+  // docs:end hold-keys
 
   useEffect(() => {
     const onBlur = () => {

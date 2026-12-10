@@ -12,6 +12,7 @@ import { useHeliosCommandError, useHeliosState } from "@reactor-models/helios";
 // We clear the error on the next `state` snapshot, since any state
 // change implies the user has moved on from whatever triggered it.
 export function CommandError() {
+  // docs:start command-error
   const [error, setError] = useState<{
     command: string;
     reason: string;
@@ -35,4 +36,5 @@ export function CommandError() {
       <p className="mt-1 text-sm text-red-300">{error.reason}</p>
     </div>
   );
+  // docs:end command-error
 }
