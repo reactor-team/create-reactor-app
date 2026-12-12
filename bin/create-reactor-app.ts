@@ -8,7 +8,10 @@ import chalk from "chalk";
 import {
   resolveTemplateFolder,
   formatAvailableModels,
+  formatNextSteps,
   parseArgs,
+  readTemplateLinks,
+  TEMPLATE_LINKS_FILE,
 } from "./lib.js";
 
 const REPO_OWNER = "reactor-team";
@@ -274,6 +277,14 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  // Read the template's public links before the cleanup below deletes
+  // templates/. An older checkout without the file just prints no model links.
+  const linksPath = path.join(templatesDir, TEMPLATE_LINKS_FILE);
+  const links = readTemplateLinks(
+    fs.existsSync(linksPath) ? fs.readFileSync(linksPath, "utf8") : undefined,
+    template
+  );
+
   // Record which files belong to the template before moving
   const templateFiles = new Set(fs.readdirSync(templateDir));
 
@@ -320,19 +331,7 @@ async function main(): Promise<void> {
       `\n✅ Project "${projectName}" created successfully using model "${argModel}"!\n`
     )
   );
-  console.log(chalk.cyan("Next steps:"));
-  console.log(chalk.white(`  cd ${projectName}`));
-  if (isSingleProject) {
-    console.log(chalk.white(`  cp .env.example .env.local`));
-    console.log(chalk.white(`  # Add your API keys to .env.local`));
-    console.log(chalk.white(`  pnpm dev\n`));
-  } else {
-    console.log(chalk.white(`  # This template runs as more than one part.`));
-    console.log(chalk.white(`  # README.md has the setup for each one.\n`));
-  }
-  console.log(chalk.cyan("Learn more:"));
-  console.log(chalk.white(`  Docs:    https://docs.reactor.inc/overview`));
-  console.log(chalk.white(`  Discord: https://discord.gg/xSbBWECQRk\n`));
+  console.log(formatNextSteps({ projectName, isSingleProject, links }));
 }
 
 main().catch((err) => {

@@ -64,6 +64,8 @@ jobs:
       - run: pnpm test:scripts
       - name: Docs regions in the templates (well formed, unique per file)
         run: pnpm check:docs-regions
+      - name: Printed links (an entry per template, Reactor-owned hosts only)
+        run: pnpm check:links --offline
 
       - uses: actions/setup-python@v7
         with:
