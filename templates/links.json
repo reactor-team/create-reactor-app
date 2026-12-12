@@ -39,6 +39,10 @@
     "docs": "https://docs.reactor.inc/model-api-reference/longlive-v2/overview",
     "modelPage": "https://www.reactor.inc/models/longlive-v2"
   },
+  "ltx2": {
+    "docs": "https://docs.reactor.inc/model-api-reference/ltx/overview",
+    "modelPage": "https://www.reactor.inc/models/ltx"
+  },
   "pika-h3-flex": {
     "docs": "https://docs.reactor.inc/model-api-reference/pika-h3-flex/overview",
     "modelPage": "https://www.reactor.inc/models/pika-h3-flex"
