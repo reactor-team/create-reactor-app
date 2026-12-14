@@ -1,0 +1,34 @@
+name: Links
+
+# Requests every link the CLI prints after a scaffold. It runs apart from CI
+# because it depends on other sites answering, and on a schedule because a
+# link can break with no change here: the Discord invite this replaced expired
+# while its URL kept answering 200.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bin/**"
+      - "templates/links.json"
+      - "scripts/check-links.mjs"
+      - ".github/workflows/links.yml"
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reachable:
+    name: Links reachable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - run: node scripts/check-links.mjs

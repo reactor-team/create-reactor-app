@@ -93,6 +93,13 @@ before adding a folder. The rules that matter most often:
   so such a template owns its own setup instructions per part. Everything above
   that is about the client — auth, awaited replies, the typed package — still
   applies to whichever part talks to Reactor.
+- **`templates/links.json` holds a template's public links.** The CLI prints
+  its `docs` and `modelPage` URLs after a scaffold, and falls back to the
+  quickstart for a template with no entry. Add an entry only once both pages
+  are live. Links must stay on Reactor-owned hosts: never print a community
+  invite, because an expired invite still answers 200. `pnpm check:links
+--offline` runs in CI; the Links workflow requests every URL on pull
+  requests and weekly.
 - **Templates keep their own design system.** Copies of a shared component are
   expected to differ in styling; they must not differ in behaviour.
 
@@ -126,7 +133,7 @@ In JSX children, where `//` is text, write `{/* docs:start name */}` and
 ```bash
 # the CLI
 pnpm install && pnpm build && pnpm test && pnpm format:check
-pnpm test:scripts && pnpm check:docs-regions
+pnpm test:scripts && pnpm check:docs-regions && pnpm check:links
 
 # a template (tsc --noEmit runs inside next build)
 cd templates/<model> && pnpm install && pnpm build
