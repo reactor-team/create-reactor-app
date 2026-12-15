@@ -344,3 +344,19 @@ file into another template unchanged.
   right path for one versus many; omit both for a prompt-only clip.
 - Run the app: connect, queue a multi-reference clip, play it, then disconnect
   mid-run and reconnect to confirm no stale snapshot survives.
+
+## Work with your Reactor account
+
+Connect Reactor MCP and an agent can work with your Reactor account: list
+projects, environments, revisions and instances, read logs, list models and
+sessions, and check usage, GPU capacity, pricing, team members and invites.
+Writes take a two-step confirm. In Claude Code:
+
+```bash
+claude mcp add --transport http reactor https://mcp.reactor.inc/mcp
+claude mcp login reactor
+```
+
+`login` signs you in through the browser. A client can instead send an
+`rk_...` API key as a Bearer header, and a connection can be read-only. Setup
+for other clients: [Reactor MCP](https://docs.reactor.inc/resources/mcp-server).

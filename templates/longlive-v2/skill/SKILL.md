@@ -185,3 +185,19 @@ ones it created. Your `rk_` API key never leaves the server.
 5. Send every command through `run()`, so `<CommandError>` shows its refusal.
 6. Full-paragraph prompts; respect the 48-chunk-per-scene budget.
 7. Brand colors via the `bg-brand` / `text-active` Tailwind tokens (from `@reactor-team/ui`).
+
+## Work with your Reactor account
+
+Connect Reactor MCP and an agent can work with your Reactor account: list
+projects, environments, revisions and instances, read logs, list models and
+sessions, and check usage, GPU capacity, pricing, team members and invites.
+Writes take a two-step confirm. In Claude Code:
+
+```bash
+claude mcp add --transport http reactor https://mcp.reactor.inc/mcp
+claude mcp login reactor
+```
+
+`login` signs you in through the browser. A client can instead send an
+`rk_...` API key as a Bearer header, and a connection can be read-only. Setup
+for other clients: [Reactor MCP](https://docs.reactor.inc/resources/mcp-server).

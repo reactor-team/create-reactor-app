@@ -162,3 +162,19 @@ under it, media first on small screens. Extend those primitives rather than addi
 - Disconnect and reconnect without stale state.
 - Confirm video and audible sound separately.
 - Unset `REACTOR_API_KEY`: the setup landing renders without a token request.
+
+## Work with your Reactor account
+
+Connect Reactor MCP and an agent can work with your Reactor account: list
+projects, environments, revisions and instances, read logs, list models and
+sessions, and check usage, GPU capacity, pricing, team members and invites.
+Writes take a two-step confirm. In Claude Code:
+
+```bash
+claude mcp add --transport http reactor https://mcp.reactor.inc/mcp
+claude mcp login reactor
+```
+
+`login` signs you in through the browser. A client can instead send an
+`rk_...` API key as a Bearer header, and a connection can be read-only. Setup
+for other clients: [Reactor MCP](https://docs.reactor.inc/resources/mcp-server).

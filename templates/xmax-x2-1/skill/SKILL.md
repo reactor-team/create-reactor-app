@@ -149,3 +149,19 @@ Avoid singular `setPointer`, `active` request fields, nonempty-only prompt valid
 - Exercise empty prompts, four-frame windows, eight-touch limits, cancellation, and letterboxed coordinates.
 - Verify capture request, preview, download and playback before adding recording claims.
 - Run `pnpm build` and `pnpm exec tsc --noEmit`.
+
+## Work with your Reactor account
+
+Connect Reactor MCP and an agent can work with your Reactor account: list
+projects, environments, revisions and instances, read logs, list models and
+sessions, and check usage, GPU capacity, pricing, team members and invites.
+Writes take a two-step confirm. In Claude Code:
+
+```bash
+claude mcp add --transport http reactor https://mcp.reactor.inc/mcp
+claude mcp login reactor
+```
+
+`login` signs you in through the browser. A client can instead send an
+`rk_...` API key as a Bearer header, and a connection can be read-only. Setup
+for other clients: [Reactor MCP](https://docs.reactor.inc/resources/mcp-server).
