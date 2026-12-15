@@ -464,3 +464,19 @@ Before merging a new control or feature:
 - [ ] Resolution / audio / seed controls use "applies at next start" copy when `started === true`
 - [ ] Brand colors via Tailwind tokens, not hardcoded hex
 - [ ] No `@reactor-team/js-sdk` / `@reactor-team/ui` React imports unless required (recording is the documented exception)
+
+## Work with your Reactor account
+
+Connect Reactor MCP and an agent can work with your Reactor account: list
+projects, environments, revisions and instances, read logs, list models and
+sessions, and check usage, GPU capacity, pricing, team members and invites.
+Writes take a two-step confirm. In Claude Code:
+
+```bash
+claude mcp add --transport http reactor https://mcp.reactor.inc/mcp
+claude mcp login reactor
+```
+
+`login` signs you in through the browser. A client can instead send an
+`rk_...` API key as a Bearer header, and a connection can be read-only. Setup
+for other clients: [Reactor MCP](https://docs.reactor.inc/resources/mcp-server).

@@ -184,3 +184,19 @@ helpers while keeping model-specific commands on the typed package.
   typed SDK or schema upgrade.
 - Run `pnpm test`, `pnpm build`, and a fresh install from an isolated copy of
   this folder.
+
+## Work with your Reactor account
+
+Connect Reactor MCP and an agent can work with your Reactor account: list
+projects, environments, revisions and instances, read logs, list models and
+sessions, and check usage, GPU capacity, pricing, team members and invites.
+Writes take a two-step confirm. In Claude Code:
+
+```bash
+claude mcp add --transport http reactor https://mcp.reactor.inc/mcp
+claude mcp login reactor
+```
+
+`login` signs you in through the browser. A client can instead send an
+`rk_...` API key as a Bearer header, and a connection can be read-only. Setup
+for other clients: [Reactor MCP](https://docs.reactor.inc/resources/mcp-server).
