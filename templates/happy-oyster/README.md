@@ -45,7 +45,7 @@ The API key never reaches the browser: the server route [`app/api/reactor/token/
 ## What you can do with it
 
 - **Featured worlds.** Six curated worlds: four Adventure, two Directing. A world with a pinned id **attaches** instantly; the rest **create** from their prompt (a ~30s build).
-- **Compose your own.** Free-text prompt, an Adventure/Directing mode toggle, an optional first-frame image upload (≤2MB), and the knobs that apply to the chosen mode: perspective for Adventure; resolution, camera motion, and narrative for Directing.
+- **Compose your own.** Free-text prompt, an Adventure/Directing mode toggle, a first-frame image upload (≤2MB, required for Adventure), and the knobs that apply to the chosen mode: perspective for Adventure; resolution, camera motion, and narrative for Directing.
 - **Attach by id.** Worlds are permanent; paste an `encrypted_world_id` you saved earlier (and pick its experience) to jump straight back in, no build.
 - **Drive Adventure worlds.** WASD moves, arrows (or the on-screen pad) look, chords compose (W+A strafes, Shift+W sprints), and the world's advertised action verbs appear as buttons.
 - **Steer Directing worlds.** Type instructions to steer the next scene, pause / resume, and rewind (multiples of 4s, while paused). The instruction timeline and auto-detected chapters render live.

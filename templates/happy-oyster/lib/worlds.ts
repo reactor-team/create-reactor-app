@@ -45,6 +45,14 @@ export const FEATURED_WORLDS: FeaturedWorld[] = (
   baseWorlds as FeaturedWorld[]
 ).map((world) => ({ ...world, ...realPin(pins[world.key]) }));
 
+/** The world's picture as a file, for a world that opens on an image. */
+export async function loadWorldImage(world: FeaturedWorld): Promise<File> {
+  const response = world.image ? await fetch(world.image) : null;
+  if (!response?.ok) throw new Error("Couldn't load the example image.");
+  const blob = await response.blob();
+  return new File([blob], `${world.key}.jpg`, { type: blob.type });
+}
+
 /** Countdown length per experience mode (seconds): 2 min Adventure, 3 min
  * Directing. A live travel reports its own budget, so these size the clock
  * while the stream opens, and for Directing travels. */

@@ -79,7 +79,9 @@ export function CustomCompose({
         </div>
       ) : (
         <label className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-white/15 bg-black/20 px-3 py-2 text-xs text-white/40 transition hover:border-white/30 hover:text-white/70">
-          Optional first-frame image
+          {mode === 1
+            ? "Choose a first-frame image"
+            : "Optional first-frame image"}
           <input
             type="file"
             accept="image/*"
@@ -110,7 +112,10 @@ export function CustomCompose({
             Directing
           </ModeToggle>
         </div>
-        <Button onClick={build} disabled={prompt.trim().length === 0}>
+        <Button
+          onClick={build}
+          disabled={prompt.trim().length === 0 || (mode === 1 && !imageFile)}
+        >
           Build world
         </Button>
       </div>
@@ -160,7 +165,7 @@ export function CustomCompose({
       )}
       <p className="text-[11px] leading-relaxed text-white/30">
         {mode === 1
-          ? "Adventure worlds are playable, you drive them with WASD."
+          ? "Adventure worlds are playable, you drive them with WASD. They need a first-frame image."
           : "Directing worlds are steered with text instructions and transport."}
       </p>
     </div>

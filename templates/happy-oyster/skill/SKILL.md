@@ -59,7 +59,7 @@ The model is the single source of truth: it broadcasts one `world_state` snapsho
 
 ## Setup: create vs attach
 
-- **`createWorld(params)`** takes `params.prompt` (≤2000 chars) plus the current mode's own knobs: Adventure `perspective`, or Directing `resolution` / `layout` / `narrative`. The mode is fixed by the connected model, so it is not a param. Optionally a first frame: `firstFrameImageUrl` (a public URL) **or** `firstFrameImage` (a `File`/`Blob` ≤2MB, uploaded to the session first), never both.
+- **`createWorld(params)`** takes `params.prompt` (≤2000 chars) plus the current mode's own knobs: Adventure `perspective` and a required starting image, or Directing `resolution` / `layout` / `narrative`. The mode is fixed by the connected model, so it is not a param. Pass it as `firstFrameImageUrl` (a public URL) **or** `firstFrameImage` (a `File`/`Blob` ≤2MB, uploaded to the session first), never both.
 - **`attachWorld(encryptedWorldId)`** makes an existing world current with no build. The id is an opaque **capability** you saved from an earlier `createWorld`; there is no listing and no read-only peek. Save it (this app shows it as a copyable chip on the ready screen), and it re-opens the exact world later — through the same experience's model.
 
 Both are **locked while a travel is live**; end the travel before re-pointing the world.
@@ -140,7 +140,7 @@ an `action_error` broadcast; the facade converts both into a thrown
 
 ## Adding a featured world
 
-One entry in [`lib/featured-worlds.json`](../lib/featured-worlds.json): `key`, `title`, `mode` (1 or 2), a paragraph `prompt`, and a `gradient` for the bubble. No component changes. To make it attach instantly instead of building, add its `encryptedWorldId` to [`lib/world-pins.json`](../lib/world-pins.json) (the shipped entries are `REPLACE_WITH_...` placeholders, treated as unpinned until you drop in a real id). Keep prompts paragraph-length with explicit setting and camera framing; short prompts produce unstable worlds.
+An Adventure world needs an `image`: the tile uploads it as the starting image. One entry in [`lib/featured-worlds.json`](../lib/featured-worlds.json): `key`, `title`, `mode` (1 or 2), a paragraph `prompt`, and a `gradient` for the bubble. No component changes. To make it attach instantly instead of building, add its `encryptedWorldId` to [`lib/world-pins.json`](../lib/world-pins.json) (the shipped entries are `REPLACE_WITH_...` placeholders, treated as unpinned until you drop in a real id). Keep prompts paragraph-length with explicit setting and camera framing; short prompts produce unstable worlds.
 
 ## Brand alignment
 
