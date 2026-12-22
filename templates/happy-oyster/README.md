@@ -1,103 +1,94 @@
 # HappyOyster
 
-A Next.js + TypeScript reference frontend for **HappyOyster**, a real-time interactive world model on Reactor. Build a world from a prompt (or attach one you built before), then travel it live: **Adventure** worlds you drive like a game with WASD, **Directing** worlds you steer with text instructions and pause / rewind transport.
+A Next.js + TypeScript frontend for four Happy Oyster experiences on Reactor: **Adventure 1.5** worlds with sound that you walk with your keyboard and change with text, **Adventure 1.0** worlds you explore with movement controls, **Directing** worlds you steer with text and transport controls, and **Acting** characters that act and speak in an image-conditioned scene.
 
+```text
+┌────────────────────────────────────────────────────────────┐
+│ HappyOyster   Adventure 1.5 · 1.0 · Directing · Acting     │
+├─────────────────────────┬──────────────────────────────────┤
+│ Connection              │                                  │
+│ World / character setup │         live video               │
+│ Saved world / character │  (+ sound for 1.5 and Acting)    │
+│ Performance controls    │                                  │
+│ Text directions         │                                  │
+└─────────────────────────┴──────────────────────────────────┘
 ```
-┌─────────────────────────┬────────────────────────────────────┐
-│  Featured worlds        │                                    │
-│  ┌────────┬────────┐    │                                    │
-│  │ Meadow │ City    │   │          live world video          │
-│  ├────────┼────────┤    │                                    │
-│  │ Forest │ Ruins   │   │                                    │
-│  └────────┴────────┘    │                                    │
-│  Compose your own       │                                    │
-│  Attach by world id     │                                    │
-│  ── while traveling ──  │                                    │
-│  0:42 countdown         │                                    │
-│  WASD · look · verbs    │                                    │
-│  (Directing: instruct,  │                                    │
-│   pause, rewind)        │                                    │
-└─────────────────────────┴────────────────────────────────────┘
-```
-
-Everything model-specific runs through the typed
-[`@reactor-models/happy-oyster`](https://www.npmjs.com/package/@reactor-models/happy-oyster)
-package, which wraps the base
-[`@reactor-team/js-sdk`](https://www.npmjs.com/package/@reactor-team/js-sdk)
-with a typed `connect → createWorld / attachWorld → startTravel` flow, live controls, and the `<HappyOysterVideo>` element the live world renders into.
 
 ## Quick start
 
-> **Start a standalone project:** `npx create-reactor-app my-app --model=happy-oyster` scaffolds this example into a fresh app — no clone needed. The steps below are for running it in-place from a monorepo checkout.
-
 ```bash
 cp .env.example .env.local
-# add your key: REACTOR_API_KEY=rk_...   (grab one at reactor.inc/account/api-keys)
-
+# Set REACTOR_API_KEY in .env.local (reactor.inc/account/api-keys).
 pnpm install
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), pick a featured world or compose your own, and the app connects a Reactor session, builds (or attaches) the world, and drops you into the live travel.
+Open [localhost:3000](http://localhost:3000). The app opens on Adventure 1.5. Switching experiences closes the previous session and opens a fresh setup screen. A missing API key shows a setup landing.
 
-The API key never reaches the browser: the server route [`app/api/reactor/token/route.ts`](app/api/reactor/token/route.ts) exchanges it for a short-lived JWT (see [docs.reactor.inc/authentication](https://docs.reactor.inc/authentication)), and the SDK re-fetches it (through the browser's HTTP cache) on every Reactor Platform call via the `getJwt` resolver.
+The server exchanges your API key for a session JWT scoped to the four Happy Oyster models. The browser keeps that same token for every hop of a session, including uploads. The API key stays on the server.
 
-## What you can do with it
+## What you can do
 
-- **Featured worlds.** Six curated worlds: four Adventure, two Directing. A world with a pinned id **attaches** instantly; the rest **create** from their prompt (a ~30s build).
-- **Compose your own.** Free-text prompt, an Adventure/Directing mode toggle, an optional first-frame image upload (≤2MB), and the knobs that apply to the chosen mode: perspective for Adventure; resolution, camera motion, and narrative for Directing.
-- **Attach by id.** Worlds are permanent; paste an `encrypted_world_id` you saved earlier (and pick its experience) to jump straight back in, no build.
-- **Drive Adventure worlds.** WASD moves, arrows (or the on-screen pad) look, chords compose (W+A strafes, Shift+W sprints), and the world's advertised action verbs appear as buttons.
-- **Steer Directing worlds.** Type instructions to steer the next scene, pause / resume, and rewind (multiples of 4s, while paused). The instruction timeline and auto-detected chapters render live.
+- **Adventure 1.5.** Pick an example world, or write a prompt and add an opening image. The world builds in about 30 seconds, then the travel starts with video and sound. Hold WASD to walk and the arrow keys to look, jump, sprint, pick things up, play an action such as wave, and send an instruction such as "night falls" to change the scene. A travel lasts 1, 2, 5 or 10 minutes. **Snap last 10s** previews the last seconds and saves them as an MP4. When the travel ends you can travel the same world again, or copy its `world_id` and attach it in a later session.
+- **Adventure 1.0.** Choose a featured world, build from a prompt and a first-frame image, or attach a saved world ID. Explore with WASD, look controls, and world-specific actions.
+- **Directing.** Create or attach a world, send directions, pause/resume, and rewind while paused.
+- **Acting.** Describe a character and scene, provide one opening image (upload or public URL), and choose 480p/720p and portrait/landscape. Choose the photorealistic café friend or cartoon axolotl to load a matching image and prompt.
+- **Reuse a character.** Copy its character ID and paste it into the ID field, then use **Start character** in a later Acting session. Character IDs and world IDs belong to different models, and an Adventure 1.5 `world_id` does not open in Adventure 1.0.
+- **Direct a performance.** Start the character, send text directions including dialogue, pause/resume, or end and start again. Video and voice play together; there is no microphone input or guaranteed verbatim speech control.
+
+Character creation can take several minutes. If a performance does not start, or its video does not come back after a resume, the sidebar shows the error or the stalled frame. End the performance and start the character again.
+
+The café friend and axolotl assets, prompts, and dialogue remain editable. Their names, images, scene prompts, and defaults are grouped in `components/happy-oyster/avatar/lib/prompts.ts`. Selecting a preset prepares the form and visibly selects its original PNG. **Create and start** connects if needed, uploads the image, creates the character, waits for its ready snapshot, and starts one performance. **Start character** combines connection, attachment, readiness, and start. Both actions use your own API key; selecting a preset alone makes no model call. No shared account character IDs are included.
+
+## SDK status
+
+Adventure 1.5 uses the generated `@reactor-models/happy-oyster-adventure-1-5` client, pinned exactly at `0.1.1`. The provider, hooks and video view come from `/react`; the param and message types come from `/core`, and so does the `MODEL_NAME` that the token route scopes to. It needs `@reactor-team/js-sdk` 3.5.0 or later. `pnpm-workspace.yaml` exempts this version from the package-age gate too.
+
+Adventure 1.0 and Directing use the published `@reactor-models/happy-oyster@1.0.1` facade. Earlier versions cannot start a travel. Acting uses the standard generated `@reactor-models/happy-oyster-acting` client, following the other model examples. Mount `HappyOysterActingProvider` from `/react` with `jwtToken={fetchToken}` and `connectOptions={{ autoConnect: false }}`, then use `useHappyOysterActing()` for typed commands. Handler hooks receive broadcasts; `getState()` and `endPerformance()` return correlated replies on the awaited call. The token route imports Acting's `MODEL_NAME` from `/core`.
+
+Acting installs `@reactor-models/happy-oyster-acting@0.1.0`, pinned exactly. `pnpm-workspace.yaml` exempts only that version from the package-age gate.
+
+**StrictMode is off:** `ReactorProvider` in the base SDK (seen on 3.0.2, 3.3.0 and 3.5.0) throws a disposed-instance error when React 19 StrictMode mounts it twice in development. `next.config.ts` sets `reactStrictMode: false` until the SDK handles this, as the `pixverse-r2-director` and `pixverse-r2-persona` templates do. Production mounts once and is not affected.
 
 ## How it works
 
-Each experience is its own Reactor model — `happy-oyster-adventure` and `happy-oyster-director` — so the **mode is chosen before connecting** and fixed for the life of the session. The composer (and the featured-world tiles) pick the mode; [`HappyOysterApp`](app/HappyOysterApp.tsx) mounts the provider on it, and switching experiences remounts a fresh session.
+The experience is selected before connecting and providers are keyed by mode. The world adapter uses its existing `HappyOysterProvider`; Acting mounts its generated `HappyOysterActingProvider`. The providers are mutually exclusive, never nested. Switching experiences unmounts the previous provider and its media. The Acting code lives in `components/happy-oyster/avatar/`.
 
-From there the flow is the typed SDK's linear lifecycle:
+All four modes share the connection panel and horizontal example tiles. Acting keeps its example characters, creation form and paste-ID form visible together during setup. The character-ID field starts empty. IDs are copied and pasted; this app does not store them in browser storage. The Acting view uses the same wide video frame and left controls as the world views. Image uploads show the actual selected filename and preview. The horizontal preset thumbnails crop only the preview; uploads retain the full original portrait PNG and its matching shape validation. Copied same-app preset URLs (including Next image previews) resolve to the original PNG upload; other local/private image URLs ask for an upload instead.
 
-1. **`connect()`** opens the Reactor session and syncs the first `world_state` snapshot.
-2. **`createWorld(params)` / `attachWorld(id)`** makes a world the session's current one — create builds a fresh world (~30s), attach reopens a permanent one (instant).
-3. **`startTravel()`** begins streaming the live world into `<HappyOysterVideo>` and unlocks the controls.
-
-The model owns all world state and broadcasts one authoritative `world_state` snapshot on every change (and a `travel_state` snapshot during travel). The app mirrors those snapshots and never derives world state locally, so the UI can't drift from the model. Adventure `hold()` / `interact()` and Directing `instruct()` / `pause()` / `rewind()` steer the live world.
-
-## The typed SDK
-
-Everything model-specific runs through the typed **`@reactor-models/happy-oyster`** package, imported at `@reactor-models/happy-oyster` (the plain-JS client and types) and `@reactor-models/happy-oyster/react` (the provider, hooks, and `<HappyOysterVideo>`). It wraps the base `@reactor-team/js-sdk` with the `connect → createWorld / attachWorld → startTravel` flow, the live controls, and the video element — so this app never touches the base SDK directly.
+Adventure 1.5 follows `connect → createWorld / attachWorld → ready snapshot → startTravel`, driven by the phase in [`Adventure15Session.tsx`](components/happy-oyster/adventure-1-5/Adventure15Session.tsx). World flows in Adventure 1.0 and Directing remain `connect → createWorld / attachWorld → startTravel`. Acting follows `connect → createCharacter / attachCharacter → ready snapshot → startPerformance`. Commands that return data are read from their awaited calls; `ActingSession.tsx` mirrors broadcast session state/errors for the UI and applies awaited `getState()` replies only in their originating connection epoch. A newer broadcast wins over an older reply. It resets its local view immediately on disconnect; media tracks remain owned by the stock SDK.
 
 ## Configuration
 
-| Env var                        | Required   | What it does                                                                                                                                                     |
-| ------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `REACTOR_API_KEY`              | yes (live) | Server-side key exchanged for session JWTs by `app/api/reactor/token/route.ts`.                                                                                  |
-| `NEXT_PUBLIC_REACTOR_API_URL`  | no         | Reactor API base URL. Defaults to `https://api.reactor.inc`.                                                                                                     |
-| `NEXT_PUBLIC_HO_LOCAL_RUNTIME` | no         | Set to `1` to talk straight to a runtime-served model (adventure on `:8080`, directing on `:8081`), skipping the Reactor Platform: no `REACTOR_API_KEY`, no JWT. |
-
-If `REACTOR_API_KEY` is missing, the app renders a friendly setup landing instead of erroring (see [`app/SetupRequired.tsx`](app/SetupRequired.tsx)).
+| Variable                       | Purpose                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `REACTOR_API_KEY`              | Server-only key used to mint scoped session JWTs.                                                 |
+| `NEXT_PUBLIC_REACTOR_API_URL`  | Optional API URL; defaults to `https://api.reactor.inc`.                                          |
+| `NEXT_PUBLIC_HO_LOCAL_RUNTIME` | `1` enables the existing Adventure 1.0/Directing local runtime path. Adventure 1.5 and Acting are disabled in this mode. |
 
 ## Code tour
 
-| File                                                                                                                                  | What's in it                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`app/page.tsx`](app/page.tsx)                                                                                                        | Server Component gate: live app or the setup landing.                                                                                                                                               |
-| [`app/HappyOysterApp.tsx`](app/HappyOysterApp.tsx)                                                                                    | The fixed shell: header on top, control sidebar beside the content screen. Owns the pending intent and its mode; mounts the client provider keyed on the mode.                                      |
-| [`components/happy-oyster/ho-client.tsx`](components/happy-oyster/ho-client.tsx)                                                      | The `useHappyOysterClient()` surface adapting the live SDK. Start here.                                                                                                                             |
-| [`components/happy-oyster/use-world-session.ts`](components/happy-oyster/use-world-session.ts)                                        | The session driver: walks a `WorldIntent` through connect → create/attach → auto-travel, phase-driven and StrictMode-safe.                                                                          |
-| [`lib/view.ts`](lib/view.ts)                                                                                                          | The app's one reducer: SDK snapshot in, `AppView` out — plus the four-step loading journey the screen traces live.                                                                                  |
-| [`components/happy-oyster/Sidebar.tsx`](components/happy-oyster/Sidebar.tsx)                                                          | The control rail, topped by the `StatusBadge` connection panel: browse surfaces, then the build card, ready card, travel deck (countdown + mode-matched controls), or error card as the view moves. |
-| [`components/happy-oyster/Screen.tsx`](components/happy-oyster/Screen.tsx)                                                            | The content screen the travel video plays in: the journey pane while loading, then the live stream, then the end scene with the world id.                                                           |
-| [`components/happy-oyster/Gallery.tsx`](components/happy-oyster/Gallery.tsx) + [`Composer.tsx`](components/happy-oyster/Composer.tsx) | The browse surfaces: featured worlds, custom compose (prompt, mode toggle, ≤2MB first-frame upload), and attach-by-id.                                                                              |
-| [`components/happy-oyster/AdventureControls.tsx`](components/happy-oyster/AdventureControls.tsx)                                      | WASD + arrows + chords → `hold` / `interact` / `release`; world-advertised verbs.                                                                                                                   |
-| [`components/happy-oyster/DirectingControls.tsx`](components/happy-oyster/DirectingControls.tsx)                                      | Text `instruct`, pause / resume / rewind transport, the instruction + chapter timeline.                                                                                                             |
-| [`app/api/reactor/token/route.ts`](app/api/reactor/token/route.ts)                                                                    | Cacheable GET route that exchanges `REACTOR_API_KEY` for a short-lived JWT.                                                                                                                         |
-| [`lib/worlds.ts`](lib/worlds.ts) + [`lib/featured-worlds.json`](lib/featured-worlds.json)                                             | Featured world data, the countdown lengths, and the `WorldIntent` type.                                                                                                                             |
-| [`skill/SKILL.md`](skill/SKILL.md)                                                                                                    | The extension guide: the client surface, the lifecycle, the input models, auth, and every gotcha.                                                                                                   |
+| File                                                                                                         | Responsibility                                                    |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| [`app/HappyOysterApp.tsx`](app/HappyOysterApp.tsx)                                                           | Shared header, experience selector, mutually exclusive providers. |
+| [`components/happy-oyster/adventure-1-5/Adventure15Session.tsx`](components/happy-oyster/adventure-1-5/Adventure15Session.tsx) | Adventure 1.5 snapshot, and the walk from a picked world to a live travel. |
+| [`components/happy-oyster/adventure-1-5/World.tsx`](components/happy-oyster/adventure-1-5/World.tsx) | Example worlds, composer, attach by id, and the travel deck. |
+| [`components/happy-oyster/adventure-1-5/Controls.tsx`](components/happy-oyster/adventure-1-5/Controls.tsx) | Held keys, one-shot actions, and instructions. |
+| [`components/happy-oyster/adventure-1-5/SnapClip.tsx`](components/happy-oyster/adventure-1-5/SnapClip.tsx) | Clip capture, preview, and download. Only Adventure 1.5 is recorded. |
+| [`app/lib/command.tsx`](app/lib/command.tsx) | Reads a refused command off its own call. Adventure 1.5 uses it. |
+| [`components/happy-oyster/ho-client.tsx`](components/happy-oyster/ho-client.tsx)                             | Existing world SDK adapter.                                       |
+| [`components/happy-oyster/use-world-session.ts`](components/happy-oyster/use-world-session.ts)               | Phase-driven world setup and travel.                              |
+| [`components/happy-oyster/avatar/AvatarExperience.tsx`](components/happy-oyster/avatar/AvatarExperience.tsx) | Acting provider and sidebar/stage composition.                    |
+| [`components/happy-oyster/avatar/ActingSession.tsx`](components/happy-oyster/avatar/ActingSession.tsx) | Local broadcast snapshot, awaited reply guards, disconnect cleanup. |
+| [`components/happy-oyster/avatar/Character.tsx`](components/happy-oyster/avatar/Character.tsx)               | Image input, character creation, and pasted-ID attachment.         |
+| [`components/happy-oyster/avatar/Performance.tsx`](components/happy-oyster/avatar/Performance.tsx)           | Phase-gated transport, directions, and character-ID copying.  |
+| [`components/happy-oyster/avatar/Stage.tsx`](components/happy-oyster/avatar/Stage.tsx)                       | Generated video/audio view; stalled-frame status stays in the sidebar.             |
+| [`lib/reactor-auth.ts`](lib/reactor-auth.ts)                                                                 | Stable token resolver; rotation only before a fresh connection.   |
+| [`app/api/reactor/token/route.ts`](app/api/reactor/token/route.ts)                                           | Server-only exchange scoped to the four models.                  |
+| [`skill/SKILL.md`](skill/SKILL.md)                                                                           | Extension guide and command/lifecycle contracts.                  |
 
 ## Going further
 
-Read [`skill/SKILL.md`](skill/SKILL.md) before extending. Deferred features you could add: touch/pointer control pads for mobile, snap-clip recording of the live stream, a shareable `?world=` deep link, and prompt upsampling in the composer.
+Read the bundled skill before extending. Useful additions include pointer controls for Adventure 1.0 and touch controls for Adventure 1.5, and measured feedback on instruction responsiveness.
 
-## Tech stack
-
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · [`@reactor-models/happy-oyster`](https://www.npmjs.com/package/@reactor-models/happy-oyster) (typed HappyOyster SDK) · [`@reactor-team/js-sdk`](https://www.npmjs.com/package/@reactor-team/js-sdk) · [`@reactor-team/ui`](https://www.npmjs.com/package/@reactor-team/ui) (design tokens)
+Next.js 15 · React 19 · TypeScript · Tailwind CSS · Reactor typed model clients.

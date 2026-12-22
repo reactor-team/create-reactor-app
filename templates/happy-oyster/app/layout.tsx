@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "HappyOyster",
   description:
-    "Build a world from a prompt, then travel it live, WASD in Adventure, text in Directing.",
+    "Explore worlds with your keyboard, direct stories with text, and bring characters to life.",
 };
 
 export default function RootLayout({

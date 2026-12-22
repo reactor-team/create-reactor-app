@@ -1,23 +1,27 @@
 "use client";
 
 // The sidebar's ways in while browsing:
-//   • a custom prompt — compose your own world, choose Adventure or Directing;
+//   • a custom prompt — compose your own world;
 //   • an existing world id — attach a world you built earlier (instant).
-// Both resolve to a WorldIntent the session then runs.
+// Both build for the open tab's experience, and resolve to a WorldIntent the
+// session then runs.
 
 import { useState } from "react";
+import type { HappyOysterMode } from "@reactor-models/happy-oyster";
 import { MAX_FIRST_FRAME_IMAGE_BYTES } from "@reactor-models/happy-oyster";
 import type { WorldIntent } from "@/lib/worlds";
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "./ui";
 
 export function CustomCompose({
+  mode,
   onIntent,
 }: {
+  mode: HappyOysterMode;
   onIntent: (intent: WorldIntent) => void;
 }) {
   const [prompt, setPrompt] = useState("");
-  const [mode, setMode] = useState<1 | 2>(1);
+  const directing = mode === "directing";
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   // Mode-specific creation knobs. perspective/resolution carry the model's
@@ -39,10 +43,10 @@ export function CustomCompose({
     const firstFrameImage = imageFile ?? undefined;
     onIntent({
       kind: "create",
-      mode: mode === 2 ? "directing" : "adventure",
+      mode,
       title: "Your world",
       params:
-        mode === 2
+        directing
           ? {
               prompt: text,
               firstFrameImage,
@@ -79,7 +83,9 @@ export function CustomCompose({
         </div>
       ) : (
         <label className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-white/15 bg-black/20 px-3 py-2 text-xs text-white/40 transition hover:border-white/30 hover:text-white/70">
-          Optional first-frame image
+          {directing
+            ? "Optional first-frame image"
+            : "Choose a first-frame image"}
           <input
             type="file"
             accept="image/*"
@@ -101,20 +107,7 @@ export function CustomCompose({
       {imageError && (
         <p className="text-[11px] text-red-300/90">{imageError}</p>
       )}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-md border border-white/10 bg-black/20 p-0.5">
-          <ModeToggle active={mode === 1} onClick={() => setMode(1)}>
-            Adventure
-          </ModeToggle>
-          <ModeToggle active={mode === 2} onClick={() => setMode(2)}>
-            Directing
-          </ModeToggle>
-        </div>
-        <Button onClick={build} disabled={prompt.trim().length === 0}>
-          Build world
-        </Button>
-      </div>
-      {mode === 1 ? (
+      {!directing ? (
         <OptionGroup
           label="Perspective"
           value={perspective}
@@ -158,40 +151,38 @@ export function CustomCompose({
           />
         </div>
       )}
+      <Button
+        onClick={build}
+        disabled={prompt.trim().length === 0 || (!directing && !imageFile)}
+      >
+        Build world
+      </Button>
       <p className="text-[11px] leading-relaxed text-white/30">
-        {mode === 1
-          ? "Adventure worlds are playable, you drive them with WASD."
-          : "Directing worlds are steered with text instructions and transport."}
+        {directing
+          ? "Directing worlds are steered with text instructions and transport."
+          : "Adventure 1.0 worlds are playable, you drive them with WASD. They need a first-frame image."}
       </p>
     </div>
   );
 }
 
 export function AttachById({
+  mode,
   onIntent,
 }: {
+  mode: HappyOysterMode;
   onIntent: (intent: WorldIntent) => void;
 }) {
+  const directing = mode === "directing";
   const [id, setId] = useState("");
-  // A world only attaches through its own experience's model, so the attach
-  // has to connect to the matching mode — pick it here.
-  const [mode, setMode] = useState<1 | 2>(1);
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4">
       <SectionLabel>Return to an existing world</SectionLabel>
       <p className="text-[11px] leading-relaxed text-white/30">
         Worlds are permanent. Paste an <code>encrypted_world_id</code> you saved
-        from an earlier build to jump straight back in, no build wait — and pick
-        the experience it belongs to.
+        from an earlier {directing ? "Directing" : "Adventure 1.0"} build to jump
+        straight back in, no build wait.
       </p>
-      <div className="flex items-center gap-1 self-start rounded-md border border-white/10 bg-black/20 p-0.5">
-        <ModeToggle active={mode === 1} onClick={() => setMode(1)}>
-          Adventure
-        </ModeToggle>
-        <ModeToggle active={mode === 2} onClick={() => setMode(2)}>
-          Directing
-        </ModeToggle>
-      </div>
       <div className="flex gap-1.5">
         <input
           value={id}
@@ -203,7 +194,7 @@ export function AttachById({
           onClick={() =>
             onIntent({
               kind: "attach",
-              mode: mode === 2 ? "directing" : "adventure",
+              mode,
               encryptedWorldId: id.trim(),
               title: "Attached world",
             })
@@ -217,32 +208,9 @@ export function AttachById({
   );
 }
 
-function ModeToggle({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`rounded px-3 py-1.5 text-xs font-medium transition ${
-        active
-          ? "bg-primary text-primary-foreground"
-          : "text-white/50 hover:text-white/80"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
 // A labelled segmented control for one creation knob. Kept generic over the
 // option value so each caller stays typed to its own enum.
-function OptionGroup<T extends string>({
+export function OptionGroup<T extends string>({
   label,
   value,
   options,

@@ -27,10 +27,9 @@ export function DirectingControls() {
       .finally(() => setBusy(false));
   };
 
-  // `instruct` resolves with the upstream acceptance ack. A refused
-  // instruction never reaches `travelState.user_instructions`, so keep the
-  // text in the box and say so instead of clearing it as if it landed. A send
-  // that gets no ack resolves undefined, which counts as not accepted.
+  // `instruct` resolves with the acceptance ack. A refused instruction never
+  // reaches `travelState.user_instructions`, so keep the text in the box and
+  // say so. A send that gets no ack resolves undefined: not accepted.
   const send = () => {
     if (!text.trim()) return;
     run(() =>
