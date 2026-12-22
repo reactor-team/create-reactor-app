@@ -1,6 +1,6 @@
 "use client";
 
-// Adventure (mode 1) control deck. Movement is held state: every key is tracked
+// Adventure 1.0 (mode 1) control deck. Movement is held state: every key is tracked
 // independently so chords compose — W+A resolves to the protocol's Front_Left
 // diagonal, Shift+W sprints, releasing one key of an axis falls back to
 // whatever else is still held. The SDK re-sends the combined held command every
@@ -257,7 +257,7 @@ const KEY_ACTIVE =
 const KEY_OFF =
   "border-white/10 bg-white/[0.04] text-white/45 hover:border-white/25";
 
-function Key({
+export function Key({
   label,
   active,
   wide,
