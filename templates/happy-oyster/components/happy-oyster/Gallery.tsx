@@ -8,6 +8,7 @@
 import { useState } from "react";
 import {
   FEATURED_WORLDS,
+  loadWorldImage,
   modeName,
   type FeaturedWorld,
   type WorldIntent,
@@ -63,24 +64,31 @@ function WorldTile({
 }) {
   const [imageBroken, setImageBroken] = useState(false);
   const showImage = !!world.image && !imageBroken;
+  // An Adventure world needs a starting image, so its picture goes along. If it
+  // cannot load, the model's own refusal says what is missing.
+  const create = async () => {
+    const firstFrameImage =
+      world.mode === 1
+        ? await loadWorldImage(world).catch(() => undefined)
+        : undefined;
+    onIntent({
+      kind: "create",
+      mode: modeName(world.mode),
+      params: { prompt: world.prompt, firstFrameImage },
+      title: world.title,
+    });
+  };
   return (
     <button
       onClick={() =>
-        onIntent(
-          world.encryptedWorldId
-            ? {
-                kind: "attach",
-                mode: modeName(world.mode),
-                encryptedWorldId: world.encryptedWorldId,
-                title: world.title,
-              }
-            : {
-                kind: "create",
-                mode: modeName(world.mode),
-                params: { prompt: world.prompt },
-                title: world.title,
-              },
-        )
+        world.encryptedWorldId
+          ? onIntent({
+              kind: "attach",
+              mode: modeName(world.mode),
+              encryptedWorldId: world.encryptedWorldId,
+              title: world.title,
+            })
+          : void create()
       }
       title={world.prompt}
       className="group relative flex h-20 flex-col justify-end overflow-hidden rounded-md border border-white/[0.08] p-2 text-left transition hover:border-white/30"
