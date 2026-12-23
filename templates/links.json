@@ -74,5 +74,9 @@
   "xmax-x2-1": {
     "docs": "https://docs.reactor.inc/model-api-reference/xmax-x2-1/overview",
     "modelPage": "https://www.reactor.inc/models/xmax-x2-1"
+  },
+  "xmax-x2-2": {
+    "docs": "https://docs.reactor.inc/model-api-reference/xmax-x2-2/overview",
+    "modelPage": "https://www.reactor.inc/models/xmax-x2-2"
   }
 }
