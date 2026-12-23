@@ -380,13 +380,10 @@ command clears it. Three rules it encodes:
   failure, refusals included, so `StatusBadge` reads `useSessionError()`, which
   skips them. Never show a refusal as a lost session.
 
-Helios refuses most commands by broadcasting `command_error` and then
-finishing the command, so the call resolves as if it succeeded and no failure
-arrives on it. `start` without a prompt resolves `undefined`, exactly as an
-accepted `start` does. So `run()` also watches for a `command_error` naming its
-command while the call is in flight, and `CommandProvider` shows any other
-`command_error`. Keep both paths: the call for a release that fails the call,
-the message for this one. The broadcast reaches every client in the session.
+Helios also broadcasts `command_error` (and `rewind_failed` for the snapshot
+commands) to every client in the session when it refuses a command. Do not
+read refusals from them: the refusal belongs to the call, and a later major
+release removes the broadcasts.
 
 ## Receiving messages — the typed hooks
 
@@ -402,7 +399,7 @@ hook to keep a second client in step:
 | `useHeliosState(handler)`                                         | every connection                    | The state snapshot. **Use this; almost everything you need is here.**                                                                                              |
 | `useHeliosChunkComplete(handler)`                                 | every connection                    | One chunk finished generating. Useful for progress sounds, telemetry.                                                                                              |
 | `useHeliosGenerationStarted(handler)`                             | every connection                    | Generation began. Useful for a one-shot reaction, but **don't aggregate it into your own state** — read the snapshot instead.                                       |
-| `useHeliosRewindFailed(handler)`                                  | every connection                    | How `rewind` and `saveSnapshot` report failure — they broadcast this rather than answering with it.                                                                 |
+| `useHeliosRewindFailed(handler)`                                  | every connection                    | Broadcast when `rewind` or `saveSnapshot` is refused. The refused call itself fails with the code; read the refusal there.                                          |
 | `useHeliosConditionsReady(handler)`                               | every connection, **and** the sender | Broadcast by `setPrompt` and `setImage` after each commits; **also** the answer to `setConditioning`. Both paths are live.                                          |
 | `useHeliosPromptAccepted(handler)`                                | every connection, **and** the sender | Broadcast by `setConditioning` (which commits a prompt on the way to its own answer); **also** the answer to `setPrompt` / `schedulePrompt`.                        |
 | `useHeliosImageAccepted(handler)`                                 | every connection, **and** the sender | Broadcast by `setConditioning`; **also** the answer to `setImage`.                                                                                                 |

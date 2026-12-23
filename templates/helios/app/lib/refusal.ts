@@ -2,7 +2,7 @@
 //
 // A refusal reaches the app as a failure with `operation: "sendCommand"`,
 // `code` set to the model's code, and a message the SDK words
-// `command 'start' failed (<code>): No prompt set. Call set_prompt first.`
+// `command 'start' failed (no_prompt): No prompt set. Call set_prompt first.`
 // The code is typed and stable, so it decides what the failure is. The
 // message is parsed only for the command name and the model's reason, and
 // refusal.test.mjs pins that wording, so an SDK that rewords it fails a test
@@ -33,7 +33,7 @@ export const GENERIC_REFUSAL = "The model refused this command.";
 const COMMAND_FAILURE = /^command '([^']+)' failed \(([^)]*)\): ([\s\S]*)$/;
 
 /** The SDK's own codes are upper case (`INVALID_STATE`); a model's are
- *  snake_case. */
+ *  snake_case (`no_prompt`). */
 const MODEL_CODE = /^[a-z][a-z0-9_]*$/;
 
 /** The refusal `failure` reports for `command`. A model's refusal whose
@@ -81,31 +81,6 @@ export function belongsTo(command: string, failure: CommandFailure): boolean {
   if (failure.operation !== "sendCommand") return false;
   const match = COMMAND_FAILURE.exec(failure.message);
   return !match || match[1] === command;
-}
-
-/** A model message, as the SDK's `message` event delivers it. */
-export type ModelMessage = { type: string; data: unknown };
-
-/** The refusal a `command_error` message reports, or null for any other
- *  message. This model refuses a command by sending `command_error` and then
- *  finishing the command, so the call itself succeeds: the message is the
- *  only place the refusal shows. */
-export function refusalFromMessage(message: ModelMessage): Refusal | null {
-  if (message.type !== "command_error") return null;
-  const data = message.data as
-    | { command?: unknown; code?: unknown; reason?: unknown }
-    | null
-    | undefined;
-  if (!data || typeof data.command !== "string") return null;
-  return {
-    command: data.command,
-    code: typeof data.code === "string" && data.code ? data.code : "refused",
-    reason:
-      typeof data.reason === "string" && data.reason
-        ? data.reason
-        : GENERIC_REFUSAL,
-    byModel: true,
-  };
 }
 
 /** What changes the session error that `useSessionError()` shows. `reset`
