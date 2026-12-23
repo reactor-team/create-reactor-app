@@ -11,27 +11,19 @@ import {
   type ReactNode,
 } from "react";
 import { useReactor, type ReactorError } from "@reactor-team/js-sdk";
-import {
-  belongsTo,
-  GENERIC_REFUSAL,
-  nextSessionError,
-  refusalFromMessage,
-  refusalOf,
-  type ModelMessage,
-  type Refusal,
-} from "./refusal";
+import { belongsTo, GENERIC_REFUSAL, nextSessionError, refusalOf, type Refusal } from "./refusal";
 
 // How this app learns that the model refused a command.
 //
 // The model refuses a command by failing that command's own request. The
-// failure carries a stable `code` to branch on
+// failure carries a stable `code` to branch on (`no_prompt`, `missing_image`)
 // and a reason written for the person using the app. Only the client that
 // sent the command is told, and it is told on its own call.
 //
 // The SDK never rejects a command call. A refused call resolves `undefined`,
 // and the failure arrives on the `error` event with
 // `operation: "sendCommand"` and a message of the form
-// `command 'start' failed (<code>): No prompt set. Call set_prompt first.`.
+// `command 'start' failed (no_prompt): No prompt set. Call set_prompt first.`.
 // `run()` below collects that event for the span of one call and hands back
 // either the reply or the refusal; refusal.ts reads the failure.
 //
@@ -41,13 +33,6 @@ import {
 // reports it with a generic reason. A command with no reply (`start`,
 // `set_seed`) resolves `undefined` on success too, so for it only the
 // failure tells.
-//
-// This model's current release does not refuse that way yet: it sends a
-// `command_error` message and finishes the command, so the call resolves as if
-// it succeeded and no failure arrives. `run()` therefore also watches for a
-// `command_error` naming its command while the call is in flight, and the
-// provider shows any `command_error`, including one for a command that fails
-// after its call returned.
 //
 // A refusal is not a connection problem. The SDK's `lastError` mirrors every
 // `error` event, refusals included, so the connection status reads
@@ -97,33 +82,26 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       // that sends often (a pointer window every frame) skips a send while
       // one is pending.
       let failure: ReactorError | undefined;
-      let message: Refusal | undefined;
       const onError = (error: ReactorError) => {
         if (belongsTo(command, error)) failure = error;
       };
-      const onMessage = (next: ModelMessage) => {
-        const refused = refusalFromMessage(next);
-        if (refused?.command === command) message = refused;
-      };
       reactor.on("error", onError);
-      reactor.on("message", onMessage);
       let reply: T | undefined;
       try {
         reply = await call();
       } finally {
         reactor.off("error", onError);
-        reactor.off("message", onMessage);
       }
 
-      if (failure || message || (expectsReply && reply === undefined)) {
+      if (failure || (expectsReply && reply === undefined)) {
         const refused = failure
           ? refusalOf(command, failure)
-          : (message ?? {
+          : {
               command,
               code: "refused",
               reason: GENERIC_REFUSAL,
               byModel: true,
-            });
+            };
         setRefusal(refused);
         return { ok: false, refusal: refused };
       }
@@ -132,17 +110,6 @@ export function CommandProvider({ children }: { children: ReactNode }) {
     },
     [reactor],
   );
-
-  // A `command_error` the model sends outside any `run()` call: a command
-  // that fails after its call returned, or one another part of the app sent.
-  useEffect(() => {
-    const onMessage = (next: ModelMessage) => {
-      const refused = refusalFromMessage(next);
-      if (refused) setRefusal(refused);
-    };
-    reactor.on("message", onMessage);
-    return () => reactor.off("message", onMessage);
-  }, [reactor]);
 
   const dismiss = useCallback(() => setRefusal(null), []);
   const value = useMemo(

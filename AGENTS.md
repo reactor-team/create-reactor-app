@@ -74,7 +74,7 @@ before adding a folder. The rules that matter most often:
   skips refusals. Copy `templates/fast-h3/app/lib/command.tsx`, with its
   `app/lib/refusal.ts` and its two tests (`refusal.test.mjs`,
   `session-error.test.mjs`), into a new template rather than writing
-  another. The copies in `helios`, `vidu-s2-avatar`, `vidu-s2-editing`,
+  another. The copies in `vidu-s2-avatar`, `vidu-s2-editing`,
   `visko-orbis-stable` and `visko-orbis-dynamic` also read `command_error`,
   because those models still report a refusal only that way; do not copy
   that part into a new template.
