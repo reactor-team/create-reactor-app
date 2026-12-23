@@ -12,3 +12,8 @@ no trademarked or copyrighted characters.
 | `ball.mp4`   | a red rubber ball rolling across a table   | swap object            |
 | `dog.mp4`    | a golden retriever walking across a garden | replace with reference |
 | `figure.mp4` | a wooden artist's mannequin waving         | drag to animate        |
+
+## Look pictures
+
+The 15 pictures in `public/looks` are AI-generated too. They are free to use,
+modify, and redistribute as part of this example.
